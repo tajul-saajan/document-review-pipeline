@@ -18,8 +18,8 @@ process.on("unhandledRejection", (reason) => {
   process.exit(1);
 });
 
-const { PORT } = loadConfig();
-const prisma = createPrismaClient();
+const { PORT, DATABASE_URL } = loadConfig();
+const prisma = createPrismaClient(DATABASE_URL);
 
 const documents = new DocumentController(new DocumentService(new DocumentRepository(prisma)));
 

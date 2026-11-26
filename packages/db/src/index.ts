@@ -6,8 +6,10 @@ export * from "@prisma/client";
 // Repositories accept either, so a service can compose several of them in one transaction.
 export type DbClient = PrismaClient | Prisma.TransactionClient;
 
-export function createPrismaClient(): PrismaClient {
-  return new PrismaClient();
+// Callers pass the URL they validated, so Prisma can't connect somewhere other than what the
+// app's config check approved (e.g. a test passing its own env).
+export function createPrismaClient(datasourceUrl?: string): PrismaClient {
+  return new PrismaClient(datasourceUrl ? { datasourceUrl } : undefined);
 }
 
 // Fails the build if the Postgres enum and core's copy of VersionStatus drift apart.

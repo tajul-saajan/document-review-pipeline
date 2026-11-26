@@ -22,7 +22,7 @@ process.on("unhandledRejection", (reason) => {
 const config = loadConfig();
 // BullMQ requires maxRetriesPerRequest: null for connections a Worker blocks on.
 const connection = new Redis(config.REDIS_URL, { maxRetriesPerRequest: null });
-const prisma = createPrismaClient();
+const prisma = createPrismaClient(config.DATABASE_URL);
 
 const versions = new ExtractionRepository(prisma);
 const extraction = new ExtractionService(prisma, versions, parsePdf, {
