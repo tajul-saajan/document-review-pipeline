@@ -1,0 +1,21 @@
+{
+  "name": "@lomi/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run --passWithNoTests",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "@lomi/core": "workspace:*",
+    "@lomi/db": "workspace:*",
+    "bullmq": "^5.81.6",
+    "unpdf": "^2.2.2",
+    "zod": "^4.6.7"
+  }
+}
