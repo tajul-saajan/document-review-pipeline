@@ -1,0 +1,9 @@
+pnpm-lock.yaml
+**/dist/
+**/.turbo/
+# Provided by the assignment — keep byte-for-byte as received
+fixtures/
+README.md
+jd.md
+docs/assignment.md
+docs/jd.md
