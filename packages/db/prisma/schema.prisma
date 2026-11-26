@@ -1,0 +1,123 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// State sets are Postgres enums: they only change alongside code, and an invalid status
+// would never be picked up by the reconciler. Category columns stay TEXT (open-ended).
+
+enum VersionStatus {
+  queued
+  extracting
+  extracted
+  failed
+}
+
+enum ReviewAction {
+  approve
+  correct
+}
+
+enum AttemptOutcome {
+  succeeded
+  failed
+}
+
+model Document {
+  id        String            @id
+  type      String
+  title     String
+  createdAt DateTime          @default(now()) @map("created_at")
+  versions  DocumentVersion[]
+
+  @@map("documents")
+}
+
+model DocumentVersion {
+  id             String        @id @default(uuid()) @db.Uuid
+  documentId     String        @map("document_id")
+  versionNo      Int           @map("version_no")
+  // Stored in Postgres, not on a volume: files are tiny and api/worker must not share storage.
+  pdf            Bytes
+  // Stored rather than re-parsed so evidence for version N is checked against exactly the
+  // text the LLM saw, even after N+1 exists or the parser changes.
+  parsedText     String?       @map("parsed_text")
+  status         VersionStatus @default(queued)
+  // Lets the reconciler reclaim work from a worker that died mid-extraction.
+  leaseExpiresAt DateTime?     @map("lease_expires_at")
+  // Bounds crash loops: a PDF that kills the worker every time must end up failed, not retried forever.
+  attempts       Int           @default(0)
+  lastError      String?       @map("last_error")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  document           Document            @relation(fields: [documentId], references: [id])
+  extractionAttempts ExtractionAttempt[]
+  values             ExtractedValue[]
+
+  @@unique([documentId, versionNo])
+  @@index([status])
+  @@map("document_versions")
+}
+
+model ExtractionAttempt {
+  id          String         @id @default(uuid()) @db.Uuid
+  versionId   String         @map("version_id") @db.Uuid
+  outcome     AttemptOutcome
+  model       String?
+  prompt      String?
+  rawResponse Json?          @map("raw_response")
+  error       String?
+  startedAt   DateTime       @map("started_at")
+  finishedAt  DateTime       @default(now()) @map("finished_at")
+
+  version DocumentVersion @relation(fields: [versionId], references: [id])
+
+  @@index([versionId])
+  @@map("extraction_attempts")
+}
+
+// Reviews never modify this row: the LLM's output stays intact as provenance,
+// and corrections live in Review.
+model ExtractedValue {
+  id            String   @id @default(uuid()) @db.Uuid
+  versionId     String   @map("version_id") @db.Uuid
+  field         String
+  fieldType     String   @map("field_type")
+  value         String?
+  evidence      String?
+  evidenceStart Int?     @map("evidence_start")
+  evidenceEnd   Int?     @map("evidence_end")
+  gapReason     String?  @map("gap_reason")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  version DocumentVersion @relation(fields: [versionId], references: [id])
+  reviews Review[]
+
+  // Idempotency backstop: a second extraction of the same version cannot insert duplicates,
+  // whatever path (retry, crash recovery, double enqueue) triggered it.
+  @@unique([versionId, field])
+  @@map("extracted_values")
+}
+
+// Append-only so review history survives; the latest row per value is the effective one.
+model Review {
+  id                  String       @id @default(uuid()) @db.Uuid
+  valueId             String       @map("value_id") @db.Uuid
+  action              ReviewAction
+  correctedValue      String?      @map("corrected_value")
+  note                String?
+  carriedFromReviewId String?      @map("carried_from_review_id") @db.Uuid
+  createdAt           DateTime     @default(now()) @map("created_at")
+
+  value       ExtractedValue @relation(fields: [valueId], references: [id])
+  carriedFrom Review?        @relation("CarryOver", fields: [carriedFromReviewId], references: [id])
+  carriedTo   Review[]       @relation("CarryOver")
+
+  @@index([valueId, createdAt])
+  @@map("reviews")
+}
