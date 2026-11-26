@@ -7,6 +7,7 @@ import type { ExtractionRepository } from "./repository.js";
 // is found here and enqueued again.
 export class Reconciler {
   private timer?: NodeJS.Timeout;
+  private stopped = false;
 
   constructor(
     private readonly versions: ExtractionRepository,
@@ -34,13 +35,15 @@ export class Reconciler {
       this.runOnce()
         .catch((err: unknown) => console.error("reconciler pass failed", err))
         .finally(() => {
-          this.timer = setTimeout(tick, intervalMs);
+          // A pass still running when stop() is called must not schedule another.
+          if (!this.stopped) this.timer = setTimeout(tick, intervalMs);
         });
     };
     tick();
   }
 
   stop(): void {
+    this.stopped = true;
     clearTimeout(this.timer);
   }
 }

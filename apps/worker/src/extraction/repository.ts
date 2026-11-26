@@ -12,6 +12,23 @@ export interface AttemptRecord {
   error?: string;
 }
 
+// The two branches below must partition every expired lease: a version matching neither
+// would sit in `extracting` forever. Deriving both from one fragment keeps them in step.
+function expiredLease(now: Date) {
+  return {
+    status: VersionStatus.Extracting,
+    leaseExpiresAt: { lt: now },
+  } satisfies Prisma.DocumentVersionWhereInput;
+}
+
+function reclaimable(now: Date, maxAttempts: number): Prisma.DocumentVersionWhereInput {
+  return { ...expiredLease(now), attempts: { lt: maxAttempts } };
+}
+
+function crashLooped(now: Date, maxAttempts: number): Prisma.DocumentVersionWhereInput {
+  return { ...expiredLease(now), attempts: { gte: maxAttempts } };
+}
+
 export class ExtractionRepository {
   constructor(private readonly prisma: PrismaClient) {}
 
@@ -30,14 +47,7 @@ export class ExtractionRepository {
     const { count } = await db.documentVersion.updateMany({
       where: {
         id: versionId,
-        OR: [
-          { status: VersionStatus.Queued },
-          {
-            status: VersionStatus.Extracting,
-            leaseExpiresAt: { lt: now },
-            attempts: { lt: maxAttempts },
-          },
-        ],
+        OR: [{ status: VersionStatus.Queued }, reclaimable(now, maxAttempts)],
       },
       data: {
         status: VersionStatus.Extracting,
@@ -127,11 +137,7 @@ export class ExtractionRepository {
 
   async findReclaimableIds(maxAttempts: number, db: DbClient = this.prisma): Promise<string[]> {
     const rows = await db.documentVersion.findMany({
-      where: {
-        status: VersionStatus.Extracting,
-        leaseExpiresAt: { lt: new Date() },
-        attempts: { lt: maxAttempts },
-      },
+      where: reclaimable(new Date(), maxAttempts),
       select: { id: true },
     });
     return rows.map(({ id }) => id);
@@ -139,11 +145,7 @@ export class ExtractionRepository {
 
   async failCrashLooped(maxAttempts: number, db: DbClient = this.prisma): Promise<number> {
     const { count } = await db.documentVersion.updateMany({
-      where: {
-        status: VersionStatus.Extracting,
-        leaseExpiresAt: { lt: new Date() },
-        attempts: { gte: maxAttempts },
-      },
+      where: crashLooped(new Date(), maxAttempts),
       data: {
         status: VersionStatus.Failed,
         lastError: "worker_crashed_repeatedly",

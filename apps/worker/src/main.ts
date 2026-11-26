@@ -1,12 +1,12 @@
 import { EXTRACTION_QUEUE, type ExtractionJob } from "@lomi/contracts";
 import { createPrismaClient } from "@lomi/db";
 import { Queue, Worker } from "bullmq";
+import { Redis } from "ioredis";
 import { loadConfig } from "./config.js";
 import { parsePdf } from "./extraction/pdf.js";
 import { Reconciler } from "./extraction/reconciler.js";
 import { ExtractionRepository } from "./extraction/repository.js";
 import { ExtractionService } from "./extraction/service.js";
-import { redisConnection } from "./redis.js";
 
 // Crash rather than limp on: all durable state is in Postgres and any claimed version is
 // recovered by the reconciler once its lease expires, so a restart is always safe.
@@ -20,7 +20,8 @@ process.on("unhandledRejection", (reason) => {
 });
 
 const config = loadConfig();
-const connection = redisConnection(config.REDIS_URL);
+// BullMQ requires maxRetriesPerRequest: null for connections a Worker blocks on.
+const connection = new Redis(config.REDIS_URL, { maxRetriesPerRequest: null });
 const prisma = createPrismaClient();
 
 const versions = new ExtractionRepository(prisma);
@@ -54,7 +55,7 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.once(signal, () => {
     reconciler.stop();
     void Promise.allSettled([worker.close(), queue.close()])
-      .then(() => prisma.$disconnect())
+      .then(() => Promise.allSettled([connection.quit(), prisma.$disconnect()]))
       .finally(() => process.exit(0));
   });
 }
