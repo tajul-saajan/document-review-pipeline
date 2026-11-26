@@ -19,5 +19,10 @@
     "ioredis": "^5.11.1",
     "unpdf": "^2.2.2",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@testcontainers/postgresql": "^11.14.0",
+    "@testcontainers/redis": "^11.14.0",
+    "testcontainers": "^11.14.0"
   }
 }
