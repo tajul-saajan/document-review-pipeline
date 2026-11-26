@@ -143,16 +143,34 @@ export class ExtractionRepository {
     return rows.map(({ id }) => id);
   }
 
-  async failCrashLooped(maxAttempts: number, db: DbClient = this.prisma): Promise<number> {
-    const { count } = await db.documentVersion.updateMany({
-      where: crashLooped(new Date(), maxAttempts),
-      data: {
-        status: VersionStatus.Failed,
-        lastError: "worker_crashed_repeatedly",
-        leaseExpiresAt: null,
-        claimToken: null,
-      },
+  // Also writes a failed attempt row so the version's history explains the failure; the
+  // crashed runs themselves never got to record anything. Per version, so the status change
+  // and its attempt row commit together.
+  async failCrashLooped(maxAttempts: number): Promise<number> {
+    const now = new Date();
+    const error = "worker_crashed_repeatedly";
+    const candidates = await this.prisma.documentVersion.findMany({
+      where: crashLooped(now, maxAttempts),
+      select: { id: true },
     });
-    return count;
+
+    let failed = 0;
+    for (const { id } of candidates) {
+      await this.prisma.$transaction(async (tx) => {
+        const { count } = await tx.documentVersion.updateMany({
+          where: { id, ...crashLooped(now, maxAttempts) },
+          data: {
+            status: VersionStatus.Failed,
+            lastError: error,
+            leaseExpiresAt: null,
+            claimToken: null,
+          },
+        });
+        if (count === 0) return;
+        await this.recordAttempt({ versionId: id, outcome: "failed", startedAt: now, error }, tx);
+        failed += 1;
+      });
+    }
+    return failed;
   }
 }

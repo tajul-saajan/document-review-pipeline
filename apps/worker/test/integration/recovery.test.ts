@@ -112,6 +112,10 @@ describe("reconciler: expired leases at the attempt cap", () => {
     expect(version.leaseExpiresAt).toBeNull();
     expect(version.claimToken).toBeNull();
     expect(await queuedJobIds()).toEqual([]);
+
+    const attempts = await getAttempts(prisma, versionId);
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]).toMatchObject({ outcome: "failed", error: "worker_crashed_repeatedly" });
   });
 
   it("leaves a live lease alone even at the cap", async () => {
