@@ -39,6 +39,15 @@ whose evidence didn't change.
 10. `docker compose up` at root: everything starts, migrates, seeds v1 of each fixture.
 11. Turborepo with real build/test/lint pipeline.
 
+## Agreed scope (2026-11-27)
+
+Smaller and reliable end to end beats broad with correctness compromises. Always keep something runnable (mock what isn't built yet).
+
+- **P0 — invest most effort:** runnable `docker compose up` skeleton (migrate + seed) first; schema; durable extraction coordination (restart, kill, FLUSHALL, duplicates, failure as state); evidence validation; invoice v2 carry-over; concurrent-version policy; tests for these.
+- **P1 — good enough:** the 5 endpoints + retry action; plain review UI; minimal Turborepo with real build/test/lint; prompt + raw response stored per extraction; README.
+- **Simplify:** polling (no streaming); store parsed text per version; one LLM provider; no auth; single-page text PDFs; highlighting only if trivial.
+- **Out of scope (state in README):** deployment, auth/multi-tenancy, OCR, chunking, pagination/search, streaming, observability stack, CI workflow, Python worker, delete/edit documents.
+
 ## Known fixture traps
 
 - Parsed text has padded columns and mid-phrase line breaks → evidence match needs whitespace normalisation (and nothing looser than we can defend).
@@ -49,27 +58,60 @@ whose evidence didn't change.
 
 ## Decisions
 
-Record each as: decision — why — date. Nothing decided yet beyond the stack the brief mandates.
+Record each as: decision — why — date.
 
 | Decision | Choice | Why | Date |
 |---|---|---|---|
-| Stack (mandated) | TS/Node API, React UI, Postgres, Redis queue, Turborepo, docker compose | Brief | 2026-11-26 |
+| Stack (mandated) | TS/Node API, React UI, Postgres, Redis queue (BullMQ), Turborepo on pnpm, docker compose | Brief | 2026-11-26 |
+| API framework | Express + multer (upload) + zod (validation) | Familiarity; Fastify's advantages not decisive at this size | 2026-11-27 |
+| Web | Vite + React SPA | No SSR/SEO need; less plumbing than Next.js | 2026-11-27 |
+| ORM | Prisma | Brief allows; JD stack | 2026-11-27 |
+| Monorepo layout | `apps/web`, `apps/api`, `apps/worker`, `packages/db`, `packages/core` | See "Architecture" below | 2026-11-27 |
+| Separate api / worker apps | Two apps, one Dockerfile, two compose services | Compiler-enforced boundary (api can't import LLM/PDF code), separate deps, real kill-mid-extraction behaviour | 2026-11-27 |
+| System of record | Postgres owns all state; Redis is delivery only | Redis loss must lose nothing; Postgres can regenerate the queue | 2026-11-27 |
+| PDF storage | `bytea` in Postgres | Tiny files; no shared volume between api and worker; one durable store | 2026-11-27 |
+| Parsed text | Stored per version | Evidence check + UI for version N must work after N+1 | 2026-11-27 |
+| Correction model | Annotation: LLM value never overwritten; append-only reviews; effective value = latest correction ?? extracted | Provenance | 2026-11-27 |
+| Progress categories | Mutually exclusive: pending / approved / corrected / carried over | Counts add up to total values | 2026-11-27 |
+| Carry-over rule | Carry iff prev value had a review AND prev evidence (normalised) appears in new text AND new value == prev value. Gaps never carry | Position-independent; tolerant to quote-span drift; errs towards pending | 2026-11-27 |
+| Short-quote ambiguity | Prompt asks for the full labelled line as evidence; not enforced in code | Good enough; a code rule breaks for normalised types (dates) | 2026-11-27 |
+| Value format check | Value not matching its field type → gap `invalid_format` | Cheap extra hallucination defense | 2026-11-27 |
+| Retry | Failed extraction retried **manually** only. Crash/flush recovery is automatic resumption, not retry. Cap: 3 lease-expired attempts → `failed` (`worker_crashed_repeatedly`) | One retry path; failures stay visible; "never stuck" even on crash loops | 2026-11-27 |
+| UI refresh | Polling | Seconds-long jobs, one reviewer; streaming adds failure modes | 2026-11-27 |
+
+## Architecture
+
+### `packages/core` — domain rules, no I/O
+No DB, network, fs or `process.env`; only runtime dep is zod. Apps orchestrate side effects; core decides correctness.
+
+- `fields.ts` — document types + expected fields (typed copy of `fixtures/expected-fields.json`).
+- `prompt.ts` — builds the extraction request (system, user, structured-output schema).
+- `evidence.ts` — normalise (whitespace runs incl. newlines → one space; unify curly quotes/dashes; case-sensitive); `findEvidence(text, quote) → {start,end} | null` in original offsets.
+- `extraction.ts` — raw LLM output → one value-or-gap per expected field. Gap reasons: `not_found`, `evidence_not_in_text`, `not_returned`, `invalid_format`. Malformed output throws → worker records failed attempt.
+- `carry-over.ts` — `decideCarryOver(prev, next, nextText)`.
+- `progress.ts` — classify + count values.
+- `types.ts` — statuses, API DTOs (web imports type-only), queue name + job payload type.
+
+Not in core: Prisma queries (`db`), HTTP + enqueue (`api`), BullMQ, LLM client, PDF parsing, reconciler (`worker`). Core is not a utils dump: domain rules only.
+
+### Extraction coordination
+- Upload: transaction inserts version (`queued`) + PDF → after commit, enqueue with `jobId = versionId`.
+- Worker claims via conditional `UPDATE` (queued, or extracting with expired lease) → 0 rows ⇒ skip. Duplicate jobs harmless.
+- Results (attempt row, values, carried reviews, status `extracted`) in one transaction; `UNIQUE(version_id, field)` as backstop.
+- Errors → attempt `failed`, version `failed` + `last_error`.
+- Reconciler (worker, startup + ~30s): re-enqueue `queued` and lease-expired `extracting` versions.
 
 ## Open decisions
 
-- Correction model: replace vs annotate (leaning annotate — keeps provenance).
-- "Evidence unchanged" definition for carry-over.
-- New version during extraction: reject / queue / supersede.
-- UI refresh: poll / stream / manual.
-- Store parsed text per version vs re-parse.
-- Progress categories: is carried-over exclusive of approved/corrected?
-- Seed runs real extraction (needs API key) or not.
-- Monorepo package boundaries.
+- New version during extraction: reject / queue / supersede (schema can allow `superseded`).
+- Seed runs real extraction (needs API key) or fallback.
 - Retry endpoint shape.
+- PDF parsing library (validate text output on fixtures first).
+- LLM provider / model.
 
 ## Conventions
 
-- Conventional Commits (`feat:`, `fix:`, …). No Claude attribution in commits or PRs.
+- Conventional Commits with scope: `type(scope): message` (e.g. `chore(ai-integration): ...`). No Claude attribution in commits or PRs.
 - Tests are written from requirements/behaviour, not implementation.
 
 ## Agents (`.claude/agents/`)
