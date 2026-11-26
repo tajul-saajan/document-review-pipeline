@@ -16,6 +16,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@lomi/contracts": "workspace:*",
     "@lomi/core": "workspace:*",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

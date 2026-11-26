@@ -11,6 +11,7 @@
     "start": "node dist/main.js"
   },
   "dependencies": {
+    "@lomi/contracts": "workspace:*",
     "@lomi/core": "workspace:*",
     "@lomi/db": "workspace:*",
     "bullmq": "^5.81.6",

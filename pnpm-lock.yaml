@@ -209,6 +209,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@lomi/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@lomi/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -253,6 +256,9 @@ importers:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
     devDependencies:
+      '@lomi/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@lomi/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -274,6 +280,9 @@ importers:
       '@anthropic-ai/sdk':
         specifier: ^1.14.0
         version: 1.14.0(zod@4.6.7)
+      '@lomi/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@lomi/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -289,6 +298,12 @@ importers:
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+
+  packages/contracts:
+    dependencies:
+      '@lomi/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/core:
     dependencies:

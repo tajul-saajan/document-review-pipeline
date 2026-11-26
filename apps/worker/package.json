@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
+    "@lomi/contracts": "workspace:*",
     "@lomi/core": "workspace:*",
     "@lomi/db": "workspace:*",
     "bullmq": "^5.81.6",
