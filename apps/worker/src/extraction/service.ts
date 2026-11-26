@@ -25,6 +25,7 @@ export class ExtractionService {
     if (!claimToken) return "skipped";
 
     const startedAt = new Date();
+    const stopRenewing = this.keepLeaseAlive(versionId, claimToken);
     try {
       const { pdf } = await this.versions.findForExtraction(versionId);
       const parsedText = await this.parsePdf(pdf);
@@ -41,8 +42,26 @@ export class ExtractionService {
       return "extracted";
     } catch (err) {
       if (err instanceof LeaseLostError) return "skipped";
-      return this.recordFailure(versionId, claimToken, startedAt, err);
+      return await this.recordFailure(versionId, claimToken, startedAt, err);
+    } finally {
+      stopRenewing();
     }
+  }
+
+  // A short lease keeps recovery after a crash fast; renewing it while we're alive keeps a
+  // slow-but-healthy LLM call from being reclaimed. Renewing at a third of the lease tolerates
+  // one missed renewal. A lost lease needs no action here: the terminal writes are fenced.
+  private keepLeaseAlive(versionId: string, claimToken: string): () => void {
+    const { leaseMs } = this.options;
+    const timer = setInterval(() => {
+      this.versions
+        .renewLease(versionId, claimToken, leaseMs)
+        .then((renewed) => {
+          if (!renewed) console.warn(`lease lost for version ${versionId}`);
+        })
+        .catch((err: unknown) => console.error(`lease renewal failed for ${versionId}`, err));
+    }, leaseMs / 3);
+    return () => clearInterval(timer);
   }
 
   // A failure is a state, not an exception: the document shows as failed and retryable.

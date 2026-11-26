@@ -67,14 +67,17 @@ services:
     environment:
       DATABASE_URL: *database-url
       REDIS_URL: redis://redis:6379
-      LEASE_MS: ${LEASE_MS:-120000}
-      RECONCILE_INTERVAL_MS: ${RECONCILE_INTERVAL_MS:-30000}
+      LEASE_MS: ${LEASE_MS:-30000}
+      RECONCILE_INTERVAL_MS: ${RECONCILE_INTERVAL_MS:-10000}
     depends_on:
       setup:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
     restart: unless-stopped
+    # Docker's default 10s would kill an in-flight LLM call on a plain restart; the worker
+    # drains active jobs on SIGTERM, so give it time to finish them.
+    stop_grace_period: 60s
 
 volumes:
   pgdata:

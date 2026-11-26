@@ -49,6 +49,19 @@ export class ExtractionRepository {
     return count === 1 ? claimToken : null;
   }
 
+  async renewLease(
+    versionId: string,
+    claimToken: string,
+    leaseMs: number,
+    db: DbClient = this.prisma,
+  ): Promise<boolean> {
+    const { count } = await db.documentVersion.updateMany({
+      where: { id: versionId, claimToken, status: VersionStatus.Extracting },
+      data: { leaseExpiresAt: new Date(Date.now() + leaseMs) },
+    });
+    return count === 1;
+  }
+
   findForExtraction(versionId: string, db: DbClient = this.prisma) {
     return db.documentVersion.findUniqueOrThrow({
       where: { id: versionId },
