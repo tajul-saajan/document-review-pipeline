@@ -17,9 +17,15 @@ COPY packages/contracts/package.json packages/contracts/
 COPY packages/db/package.json packages/db/
 RUN pnpm install --frozen-lockfile
 COPY . .
-RUN pnpm turbo run build --filter=@lomi/db...
+RUN pnpm turbo run build --filter=@lomi/db... --filter=@lomi/api...
 
 FROM build AS setup
 USER node
 WORKDIR /app/packages/db
 CMD ["sh", "-c", "./node_modules/.bin/prisma migrate deploy && node dist/seed.js"]
+
+FROM build AS api
+USER node
+WORKDIR /app/apps/api
+EXPOSE 3000
+CMD ["node", "dist/main.js"]

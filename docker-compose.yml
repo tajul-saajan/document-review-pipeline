@@ -7,6 +7,8 @@ x-db-env: &db-env
   POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lomi}
   POSTGRES_DB: ${POSTGRES_DB:-lomi}
 
+x-database-url: &database-url postgresql://${POSTGRES_USER:-lomi}:${POSTGRES_PASSWORD:-lomi}@postgres:5432/${POSTGRES_DB:-lomi}
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -38,11 +40,25 @@ services:
       context: .
       target: setup
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-lomi}:${POSTGRES_PASSWORD:-lomi}@postgres:5432/${POSTGRES_DB:-lomi}
+      DATABASE_URL: *database-url
     depends_on:
       postgres:
         condition: service_healthy
     restart: "no"
+
+  api:
+    build:
+      context: .
+      target: api
+    environment:
+      DATABASE_URL: *database-url
+      PORT: 3000
+    ports: ["${API_HOST_PORT:-3100}:3000"]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    # The process exits on uncaught errors by design; compose brings it back.
+    restart: unless-stopped
 
 volumes:
   pgdata:
