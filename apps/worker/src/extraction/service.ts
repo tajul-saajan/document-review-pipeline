@@ -8,6 +8,7 @@ export interface ExtractionOptions {
 
 export type ProcessResult = "extracted" | "failed" | "skipped";
 
+// Thrown inside a transaction to roll it back when our claim is no longer the current one.
 class LeaseLostError extends Error {}
 
 export class ExtractionService {
@@ -20,7 +21,8 @@ export class ExtractionService {
 
   async process(versionId: string): Promise<ProcessResult> {
     const { leaseMs, maxAttempts } = this.options;
-    if (!(await this.versions.claim(versionId, leaseMs, maxAttempts))) return "skipped";
+    const claimToken = await this.versions.claim(versionId, leaseMs, maxAttempts);
+    if (!claimToken) return "skipped";
 
     const startedAt = new Date();
     try {
@@ -28,31 +30,46 @@ export class ExtractionService {
       const parsedText = await this.parsePdf(pdf);
 
       await this.prisma.$transaction(async (tx) => {
+        if (!(await this.versions.markExtracted(versionId, claimToken, parsedText, tx))) {
+          throw new LeaseLostError();
+        }
         await this.versions.recordAttempt(
           { versionId, outcome: AttemptOutcome.succeeded, startedAt },
           tx,
         );
-        if (!(await this.versions.markExtracted(versionId, parsedText, tx))) {
-          throw new LeaseLostError();
-        }
       });
       return "extracted";
     } catch (err) {
-      // Another run reclaimed this version after our lease expired and already finished;
-      // its result stands and the rolled-back transaction left nothing behind.
       if (err instanceof LeaseLostError) return "skipped";
+      return this.recordFailure(versionId, claimToken, startedAt, err);
+    }
+  }
 
-      // A failure is a state, not an exception: record it so the document shows as failed
-      // and retryable. If this write fails too, the lease expiry lets the reconciler recover.
-      const error = err instanceof Error ? err.message : String(err);
+  // A failure is a state, not an exception: the document shows as failed and retryable.
+  // If this write fails too, the lease expiry lets the reconciler recover the version.
+  private async recordFailure(
+    versionId: string,
+    claimToken: string,
+    startedAt: Date,
+    cause: unknown,
+  ): Promise<ProcessResult> {
+    const error = cause instanceof Error ? cause.message : String(cause);
+    try {
       await this.prisma.$transaction(async (tx) => {
+        // Status first: a run that lost its lease must not log a failure against a version
+        // another run now owns.
+        if (!(await this.versions.markFailed(versionId, claimToken, error, tx))) {
+          throw new LeaseLostError();
+        }
         await this.versions.recordAttempt(
           { versionId, outcome: AttemptOutcome.failed, startedAt, error },
           tx,
         );
-        await this.versions.markFailed(versionId, error, tx);
       });
       return "failed";
+    } catch (err) {
+      if (err instanceof LeaseLostError) return "skipped";
+      throw err;
     }
   }
 }

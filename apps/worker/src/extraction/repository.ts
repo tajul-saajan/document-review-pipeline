@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { VersionStatus } from "@lomi/core";
 import type { AttemptOutcome, DbClient, Prisma, PrismaClient } from "@lomi/db";
 
@@ -17,13 +18,15 @@ export class ExtractionRepository {
   // The conditional update is the lock: only one worker can move a version into `extracting`,
   // so duplicate jobs (BullMQ redelivery, reconciler re-enqueue) are harmless. An expired lease
   // can be reclaimed, but only below the attempt cap, so a crash loop ends instead of repeating.
+  // Returns the claim token every later write must present, or null if not claimed.
   async claim(
     versionId: string,
     leaseMs: number,
     maxAttempts: number,
     db: DbClient = this.prisma,
-  ): Promise<boolean> {
+  ): Promise<string | null> {
     const now = new Date();
+    const claimToken = randomUUID();
     const { count } = await db.documentVersion.updateMany({
       where: {
         id: versionId,
@@ -40,9 +43,10 @@ export class ExtractionRepository {
         status: VersionStatus.Extracting,
         leaseExpiresAt: new Date(now.getTime() + leaseMs),
         attempts: { increment: 1 },
+        claimToken,
       },
     });
-    return count === 1;
+    return count === 1 ? claimToken : null;
   }
 
   findForExtraction(versionId: string, db: DbClient = this.prisma) {
@@ -52,29 +56,41 @@ export class ExtractionRepository {
     });
   }
 
-  // Conditional on still being `extracting`: if our lease expired and another run already
-  // finished, this run must not overwrite its result.
+  // Both terminal writes are fenced by the claim token: if our lease expired and another run
+  // reclaimed the version, these match nothing, whether that run is still going or done.
   async markExtracted(
     versionId: string,
+    claimToken: string,
     parsedText: string,
     db: DbClient = this.prisma,
   ): Promise<boolean> {
     const { count } = await db.documentVersion.updateMany({
-      where: { id: versionId, status: VersionStatus.Extracting },
+      where: { id: versionId, claimToken, status: VersionStatus.Extracting },
       data: {
         status: VersionStatus.Extracted,
         parsedText,
         leaseExpiresAt: null,
+        claimToken: null,
         lastError: null,
       },
     });
     return count === 1;
   }
 
-  async markFailed(versionId: string, error: string, db: DbClient = this.prisma): Promise<boolean> {
+  async markFailed(
+    versionId: string,
+    claimToken: string,
+    error: string,
+    db: DbClient = this.prisma,
+  ): Promise<boolean> {
     const { count } = await db.documentVersion.updateMany({
-      where: { id: versionId, status: VersionStatus.Extracting },
-      data: { status: VersionStatus.Failed, lastError: error, leaseExpiresAt: null },
+      where: { id: versionId, claimToken, status: VersionStatus.Extracting },
+      data: {
+        status: VersionStatus.Failed,
+        lastError: error,
+        leaseExpiresAt: null,
+        claimToken: null,
+      },
     });
     return count === 1;
   }
@@ -119,6 +135,7 @@ export class ExtractionRepository {
         status: VersionStatus.Failed,
         lastError: "worker_crashed_repeatedly",
         leaseExpiresAt: null,
+        claimToken: null,
       },
     });
     return count;

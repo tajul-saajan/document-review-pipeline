@@ -49,6 +49,9 @@ model DocumentVersion {
   status         VersionStatus @default(queued)
   // Lets the reconciler reclaim work from a worker that died mid-extraction.
   leaseExpiresAt DateTime?     @map("lease_expires_at")
+  // Fencing token: a run whose lease expired and was reclaimed must not write over the
+  // run that reclaimed it, so every write after a claim checks this token.
+  claimToken     String?       @map("claim_token") @db.Uuid
   // Bounds crash loops: a PDF that kills the worker every time must end up failed, not retried forever.
   attempts       Int           @default(0)
   lastError      String?       @map("last_error")
