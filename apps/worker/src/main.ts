@@ -40,6 +40,10 @@ const worker = new Worker<ExtractionJob>(
   { connection, concurrency: config.CONCURRENCY },
 );
 worker.on("failed", (job, err) => console.error(`job ${job?.id} errored`, err));
+// Without listeners, ioredis connection errors surface as unhandled `error` events and crash
+// the process, killing in-flight extractions; ioredis reconnects on its own.
+worker.on("error", (err) => console.error("worker redis error", err));
+queue.on("error", (err) => console.error("queue redis error", err));
 
 reconciler.start(config.RECONCILE_INTERVAL_MS);
 console.log("worker started");
