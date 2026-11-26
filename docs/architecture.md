@@ -1,6 +1,6 @@
 # Architecture
 
-Living document. The *why* behind each choice is in `docs/decisions.md`.
+Living document. The _why_ behind each choice is in `docs/decisions.md`.
 
 ## Monorepo layout (pnpm + Turborepo)
 

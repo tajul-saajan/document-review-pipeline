@@ -13,13 +13,13 @@ whose evidence didn't change.
 
 ## Read before
 
-| When | Read |
-|---|---|
-| Any design or implementation change | `docs/decisions.md` (agreed choices + open questions) |
-| Touching packages, schema or extraction flow | `docs/architecture.md` |
-| Writing prompts, evidence logic or tests | `docs/fixtures.md` |
-| Checking a requirement | `docs/assignment.md` (frozen brief; root `README.md` will be replaced) |
-| Judging fit to the role | `docs/jd.md` |
+| When                                         | Read                                                                   |
+| -------------------------------------------- | ---------------------------------------------------------------------- |
+| Any design or implementation change          | `docs/decisions.md` (agreed choices + open questions)                  |
+| Touching packages, schema or extraction flow | `docs/architecture.md`                                                 |
+| Writing prompts, evidence logic or tests     | `docs/fixtures.md`                                                     |
+| Checking a requirement                       | `docs/assignment.md` (frozen brief; root `README.md` will be replaced) |
+| Judging fit to the role                      | `docs/jd.md`                                                           |
 
 Record a decision in `docs/decisions.md` when it's made, not after.
 
@@ -27,7 +27,7 @@ Record a decision in `docs/decisions.md` when it's made, not after.
 
 - We are peers. Challenge ideas and assumptions in both directions; don't rubber-stamp.
 - Priorities: **correctness → simplicity → maintainability**. No overengineering.
-- Decisions rest on actual requirements and stated trade-offs. Separate *requirement* from *assumption*.
+- Decisions rest on actual requirements and stated trade-offs. Separate _requirement_ from _assumption_.
 - Prioritise by impact: the behaviours the brief says it tests come first.
 - Phases: understand → plan/prioritise → architecture → implement. Don't jump ahead.
 - WSD standards (global CLAUDE.md) are guidance only here, not rules.
@@ -63,10 +63,10 @@ Smaller and reliable end to end beats broad with correctness compromises. Always
 
 ## Agents (`.claude/agents/`)
 
-| Agent | Use when |
-|---|---|
-| `code-reviewer` | After a meaningful change, before commit |
-| `test-agent` | Writing tests for a requirement |
-| `evaluator` | Milestones / before submission — requirements, correctness, scope vs the brief |
+| Agent           | Use when                                                                       |
+| --------------- | ------------------------------------------------------------------------------ |
+| `code-reviewer` | After a meaningful change, before commit                                       |
+| `test-agent`    | Writing tests for a requirement                                                |
+| `evaluator`     | Milestones / before submission — requirements, correctness, scope vs the brief |
 
 Give reviewers the code and the requirement, not our conclusions — an agent handed a hypothesis tends to confirm it.

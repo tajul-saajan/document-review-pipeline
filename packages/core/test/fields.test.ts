@@ -3,7 +3,9 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { DocumentType, FIELDS } from "../src/fields.js";
 
-const fixturePath = fileURLToPath(new URL("../../../fixtures/expected-fields.json", import.meta.url));
+const fixturePath = fileURLToPath(
+  new URL("../../../fixtures/expected-fields.json", import.meta.url),
+);
 const expected = JSON.parse(readFileSync(fixturePath, "utf8")) as Record<string, unknown>;
 
 describe("field definitions", () => {
