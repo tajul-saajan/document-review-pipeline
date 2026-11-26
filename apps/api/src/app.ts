@@ -1,12 +1,11 @@
 import express, { type ErrorRequestHandler, type Express } from "express";
-import { documentController } from "./documents/controller.js";
-import type { DocumentService } from "./documents/service.js";
+import type { DocumentController } from "./documents/controller.js";
 
-export interface AppServices {
-  documents: DocumentService;
+export interface AppControllers {
+  documents: DocumentController;
 }
 
-export function createApp({ documents }: AppServices): Express {
+export function createApp({ documents }: AppControllers): Express {
   const app = express();
   app.use(express.json());
 
@@ -14,7 +13,7 @@ export function createApp({ documents }: AppServices): Express {
     res.json({ status: "UP" });
   });
 
-  app.use("/documents", documentController(documents));
+  app.use("/documents", documents.routes());
 
   const handleError: ErrorRequestHandler = (err, _req, res, _next) => {
     console.error(err);

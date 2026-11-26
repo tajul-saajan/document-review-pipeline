@@ -1,6 +1,7 @@
 import { createPrismaClient } from "@lomi/db";
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
+import { DocumentController } from "./documents/controller.js";
 import { DocumentRepository } from "./documents/repository.js";
 import { DocumentService } from "./documents/service.js";
 
@@ -20,7 +21,7 @@ process.on("unhandledRejection", (reason) => {
 const { PORT } = loadConfig();
 const prisma = createPrismaClient();
 
-const documents = new DocumentService(new DocumentRepository(prisma));
+const documents = new DocumentController(new DocumentService(new DocumentRepository(prisma)));
 
 const server = createApp({ documents }).listen(PORT, () => {
   console.log(`api listening on :${PORT}`);
