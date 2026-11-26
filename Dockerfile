@@ -1,0 +1,25 @@
+FROM node:22-bookworm-slim AS base
+# Prisma's query engine links against OpenSSL; slim images don't ship it.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends openssl \
+  && rm -rf /var/lib/apt/lists/*
+RUN npm install -g pnpm@12.23.0
+WORKDIR /app
+
+FROM base AS build
+# Manifests first so the dependency layer is reused when only source changes.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/api/package.json apps/api/
+COPY apps/worker/package.json apps/worker/
+COPY apps/web/package.json apps/web/
+COPY packages/core/package.json packages/core/
+COPY packages/contracts/package.json packages/contracts/
+COPY packages/db/package.json packages/db/
+RUN pnpm install --frozen-lockfile
+COPY . .
+RUN pnpm turbo run build --filter=@lomi/db...
+
+FROM build AS setup
+USER node
+WORKDIR /app/packages/db
+CMD ["sh", "-c", "./node_modules/.bin/prisma migrate deploy && node dist/seed.js"]

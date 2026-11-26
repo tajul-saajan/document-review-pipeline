@@ -1,0 +1,48 @@
+name: lomi-document-review
+
+# Defaults keep a fresh clone working without a .env file (the brief requires a bare
+# `docker compose up`); values in .env override them.
+x-db-env: &db-env
+  POSTGRES_USER: ${POSTGRES_USER:-lomi}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lomi}
+  POSTGRES_DB: ${POSTGRES_DB:-lomi}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: *db-env
+    # Non-default host port so a locally installed Postgres doesn't block `docker compose up`.
+    ports: ["${POSTGRES_HOST_PORT:-55432}:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    # No persistence on purpose: Redis only delivers work, and the system must recover
+    # from losing it entirely (restart behaves like FLUSHALL).
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports: ["${REDIS_HOST_PORT:-56379}:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  setup:
+    build:
+      context: .
+      target: setup
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-lomi}:${POSTGRES_PASSWORD:-lomi}@postgres:5432/${POSTGRES_DB:-lomi}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+volumes:
+  pgdata:
