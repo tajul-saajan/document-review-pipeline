@@ -1,0 +1,56 @@
+import { EXTRACTION_QUEUE, type ExtractionJob } from "@lomi/contracts";
+import { createPrismaClient } from "@lomi/db";
+import { Queue, Worker } from "bullmq";
+import { loadConfig } from "./config.js";
+import { parsePdf } from "./extraction/pdf.js";
+import { Reconciler } from "./extraction/reconciler.js";
+import { ExtractionRepository } from "./extraction/repository.js";
+import { ExtractionService } from "./extraction/service.js";
+import { redisConnection } from "./redis.js";
+
+// Crash rather than limp on: all durable state is in Postgres and any claimed version is
+// recovered by the reconciler once its lease expires, so a restart is always safe.
+process.on("uncaughtException", (err) => {
+  console.error("uncaught exception", err);
+  process.exit(1);
+});
+process.on("unhandledRejection", (reason) => {
+  console.error("unhandled rejection", reason);
+  process.exit(1);
+});
+
+const config = loadConfig();
+const connection = redisConnection(config.REDIS_URL);
+const prisma = createPrismaClient();
+
+const versions = new ExtractionRepository(prisma);
+const extraction = new ExtractionService(prisma, versions, parsePdf, {
+  leaseMs: config.LEASE_MS,
+  maxAttempts: config.MAX_ATTEMPTS,
+});
+const queue = new Queue<ExtractionJob>(EXTRACTION_QUEUE, { connection });
+const reconciler = new Reconciler(versions, queue, config.MAX_ATTEMPTS);
+
+const worker = new Worker<ExtractionJob>(
+  EXTRACTION_QUEUE,
+  async ({ data: { versionId } }) => {
+    const result = await extraction.process(versionId);
+    console.log(`version ${versionId}: ${result}`);
+  },
+  { connection, concurrency: config.CONCURRENCY },
+);
+worker.on("failed", (job, err) => console.error(`job ${job?.id} errored`, err));
+
+reconciler.start(config.RECONCILE_INTERVAL_MS);
+console.log("worker started");
+
+// Lets an in-flight extraction finish on stop/restart; anything cut off is recovered
+// through its lease.
+for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  process.once(signal, () => {
+    reconciler.stop();
+    void Promise.allSettled([worker.close(), queue.close()])
+      .then(() => prisma.$disconnect())
+      .finally(() => process.exit(0));
+  });
+}

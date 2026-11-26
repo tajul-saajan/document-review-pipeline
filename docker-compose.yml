@@ -60,5 +60,21 @@ services:
     # The process exits on uncaught errors by design; compose brings it back.
     restart: unless-stopped
 
+  worker:
+    build:
+      context: .
+      target: worker
+    environment:
+      DATABASE_URL: *database-url
+      REDIS_URL: redis://redis:6379
+      LEASE_MS: ${LEASE_MS:-120000}
+      RECONCILE_INTERVAL_MS: ${RECONCILE_INTERVAL_MS:-30000}
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   pgdata:
