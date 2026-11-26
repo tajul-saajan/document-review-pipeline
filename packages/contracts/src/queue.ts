@@ -1,5 +1,4 @@
-// Queue contract shared by api (enqueues on upload/retry) and worker (consumes; reconciler re-enqueues).
-// The job carries only an id: Postgres holds all state, so a lost job loses nothing.
+// Only an id, never state: Postgres is the source of truth, so a lost or duplicated job is harmless.
 export const EXTRACTION_QUEUE = "extraction";
 
 export interface ExtractionJob {

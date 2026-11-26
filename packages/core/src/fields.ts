@@ -1,4 +1,4 @@
-// Fields to extract per document type. Mirrors fixtures/expected-fields.json;
+// Kept as code rather than read from fixtures/expected-fields.json so the types are literal;
 // test/fields.test.ts fails if the two drift apart.
 
 export const DocumentType = {

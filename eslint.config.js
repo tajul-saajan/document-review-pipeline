@@ -1,4 +1,3 @@
-// Shared flat config; each package runs `eslint src` and resolves this file from the repo root.
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
