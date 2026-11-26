@@ -13,6 +13,8 @@ packages/
   db/         Prisma schema, migrations, client, seed
   core/       Domain rules, no I/O
   contracts/  Cross-app contracts: HTTP DTOs (api → web), queue name + job payload (api/worker)
+  testing/    Test-only (devDependency): Testcontainers global setup, test Prisma/Redis clients,
+              table reset, fixtures, waitFor. Scenario builders stay in each app's tests.
 ```
 
 Dependency direction: `contracts → core` (DTOs reference domain types); apps → `contracts`, `core`, `db`. Apps never import other apps; `web` only imports types.
