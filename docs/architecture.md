@@ -17,6 +17,18 @@ packages/
 
 Dependency direction: `contracts → core` (DTOs reference domain types); apps → `contracts`, `core`, `db`. Apps never import other apps; `web` only imports types.
 
+## `apps/api` — layers
+
+```
+src/
+  main.ts            composition root: config, Prisma, queue, wiring, listen
+  app.ts             express app from injected deps (tests build it against a test DB)
+  config.ts
+  documents/         controller.ts → service.ts → repository.ts
+```
+
+Controller: parse/validate, map results and errors to HTTP. Service: business rules, transactions, enqueue after commit; returns DTOs. Repository: named queries; methods accept an optional transaction client.
+
 ## `packages/core` — domain rules, no I/O
 
 No DB, network, fs or `process.env`; only runtime dep is zod. Apps orchestrate side effects; core decides correctness.
