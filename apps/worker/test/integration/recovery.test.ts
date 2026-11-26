@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { EXTRACTION_QUEUE, type ExtractionJob, extractionJobOptions } from "@lomi/contracts";
 import type { PrismaClient } from "@lomi/db";
+import { createTestPrisma, createTestRedis, resetDatabase, waitFor } from "@lomi/testing";
 import { Queue, Worker } from "bullmq";
 import type { Redis } from "ioredis";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -9,16 +10,12 @@ import { ExtractionRepository } from "../../src/extraction/repository.js";
 import { ExtractionService } from "../../src/extraction/service.js";
 import {
   blockingParser,
-  createPrisma,
-  createRedis,
   expireLease,
   getAttempts,
   getVersion,
   inThePast,
   inTheFuture,
-  resetDatabase,
   seedVersion,
-  waitFor,
 } from "./helpers.js";
 
 const MAX_ATTEMPTS = 3;
@@ -32,9 +29,9 @@ let workers: Worker<ExtractionJob>[] = [];
 let workerConnections: Redis[] = [];
 
 beforeAll(() => {
-  prisma = createPrisma();
+  prisma = createTestPrisma();
   repository = new ExtractionRepository(prisma);
-  redis = createRedis();
+  redis = createTestRedis();
   queue = new Queue<ExtractionJob>(EXTRACTION_QUEUE, { connection: redis });
 });
 
@@ -67,7 +64,7 @@ function startWorker(parse: (pdf: Uint8Array) => Promise<string>) {
     leaseMs: LEASE_MS,
     maxAttempts: MAX_ATTEMPTS,
   });
-  const connection = createRedis();
+  const connection = createTestRedis();
   const worker = new Worker<ExtractionJob>(
     EXTRACTION_QUEUE,
     async ({ data: { versionId } }) => {

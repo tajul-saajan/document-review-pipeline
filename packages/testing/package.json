@@ -1,0 +1,32 @@
+{
+  "name": "@lomi/testing",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./global-setup": {
+      "types": "./dist/global-setup.d.ts",
+      "default": "./dist/global-setup.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "echo 'no tests in @lomi/testing'"
+  },
+  "dependencies": {
+    "@lomi/db": "workspace:*",
+    "@testcontainers/postgresql": "^11.14.0",
+    "@testcontainers/redis": "^11.14.0",
+    "ioredis": "^5.11.1",
+    "testcontainers": "^11.14.0"
+  },
+  "devDependencies": {
+    "vitest": "^3.2.7"
+  }
+}

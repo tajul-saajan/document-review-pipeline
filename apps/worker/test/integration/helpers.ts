@@ -1,29 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { PrismaClient, type VersionStatus } from "@lomi/db";
-import { Redis } from "ioredis";
-import { inject } from "vitest";
-
-const fixturesDir = new URL("../../../../fixtures/documents/", import.meta.url);
-
-export function fixturePdf(file = "invoice-001.pdf"): Uint8Array<ArrayBuffer> {
-  return new Uint8Array(readFileSync(new URL(file, fixturesDir)));
-}
-
-export function createPrisma(): PrismaClient {
-  return new PrismaClient({ datasourceUrl: inject("databaseUrl") });
-}
-
-// BullMQ requires maxRetriesPerRequest: null on connections a Worker blocks on.
-export function createRedis(): Redis {
-  return new Redis(inject("redisUrl"), { maxRetriesPerRequest: null });
-}
-
-export async function resetDatabase(prisma: PrismaClient): Promise<void> {
-  await prisma.$executeRawUnsafe(
-    'TRUNCATE "reviews", "extracted_values", "extraction_attempts", "document_versions", "documents" CASCADE',
-  );
-}
+import type { PrismaClient, VersionStatus } from "@lomi/db";
+import { fixturePdf } from "@lomi/testing";
 
 export interface VersionSeed {
   status?: VersionStatus;
@@ -99,16 +76,4 @@ export function blockingParser() {
     succeed: (text: string) => resolveResult(text),
     fail: (err: Error) => rejectResult(err),
   };
-}
-
-export async function waitFor(
-  condition: () => Promise<boolean>,
-  { timeoutMs = 15_000, intervalMs = 100 } = {},
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await condition()) return;
-    await new Promise((resolve) => setTimeout(resolve, intervalMs));
-  }
-  throw new Error(`condition not met within ${timeoutMs}ms`);
 }

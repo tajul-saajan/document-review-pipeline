@@ -1,17 +1,10 @@
 import type { PrismaClient } from "@lomi/db";
+import { createTestPrisma, resetDatabase } from "@lomi/testing";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { parsePdf } from "../../src/extraction/pdf.js";
 import { ExtractionRepository } from "../../src/extraction/repository.js";
 import { ExtractionService } from "../../src/extraction/service.js";
-import {
-  blockingParser,
-  createPrisma,
-  expireLease,
-  getAttempts,
-  getVersion,
-  resetDatabase,
-  seedVersion,
-} from "./helpers.js";
+import { blockingParser, expireLease, getAttempts, getVersion, seedVersion } from "./helpers.js";
 
 const MAX_ATTEMPTS = 3;
 // Long enough that no renewal fires during a test unless the test asks for a short lease.
@@ -30,7 +23,7 @@ function serviceWith(
 const parsesTo = (text: string) => async () => text;
 
 beforeAll(() => {
-  prisma = createPrisma();
+  prisma = createTestPrisma();
   repository = new ExtractionRepository(prisma);
 });
 

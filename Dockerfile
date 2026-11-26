@@ -15,6 +15,7 @@ COPY apps/web/package.json apps/web/
 COPY packages/core/package.json packages/core/
 COPY packages/contracts/package.json packages/contracts/
 COPY packages/db/package.json packages/db/
+COPY packages/testing/package.json packages/testing/
 RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm turbo run build --filter=@lomi/db... --filter=@lomi/api... --filter=@lomi/worker...
