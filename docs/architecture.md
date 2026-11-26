@@ -46,11 +46,14 @@ Not in core: Prisma queries (`db`), HTTP + enqueue (`api`), BullMQ, LLM client, 
 ## Extraction coordination
 
 - Upload: transaction inserts version (`queued`) + PDF → after commit, enqueue with `jobId = versionId`.
-- Worker claims via conditional `UPDATE` (queued, or extracting with expired lease) → 0 rows ⇒ skip. Duplicate jobs harmless.
-- Results (attempt row, values, carried reviews, status `extracted`) in one transaction; `UNIQUE(version_id, field)` as backstop.
-- Errors → attempt `failed`, version `failed` + `last_error`.
-- Reconciler (worker, startup + ~30s): re-enqueue `queued` and lease-expired `extracting` versions.
+- Worker claims via conditional `UPDATE` (queued, or extracting with expired lease below the attempt cap) → 0 rows ⇒ skip. Duplicate jobs harmless. The claim sets a fresh `claim_token`.
+- While running, the worker renews its lease every `LEASE_MS / 3` (30s lease). Renewal and both terminal writes (`markExtracted`, `markFailed`) match on `claim_token`, so a run whose lease expired and was reclaimed can't overwrite the run that reclaimed it.
+- Results (version status, attempt row, values, carried reviews) in one transaction; `UNIQUE(version_id, field)` as backstop.
+- Errors → version `failed` + `last_error` first, then the attempt row, in one transaction (a fenced-out run records nothing).
+- Reconciler (worker, startup + every 10s): marks expired leases at the cap `failed`; re-enqueues `queued` and reclaimable versions. Both derive from one expired-lease condition so every expired lease matches exactly one branch.
+- Worst-case recovery after a crash: `LEASE_MS + RECONCILE_INTERVAL_MS` ≈ 40s. A plain `docker compose restart` lets in-flight jobs finish (60s stop grace period).
+- BullMQ `error` events are logged, not fatal: ioredis reconnects on its own.
 
 ## Schema
 
-To be written when `packages/db` is built. Draft: documents → document_versions (status, pdf, parsed_text, lease) → extraction_attempts (prompt, raw response) / extracted_values (UNIQUE version+field) → reviews (append-only, `carried_from_review_id`).
+`packages/db/prisma/schema.prisma`. documents → document_versions (status, pdf, parsed_text, lease, claim_token, attempts) → extraction_attempts (prompt, raw response) / extracted_values (UNIQUE version+field) → reviews (append-only, `carried_from_review_id`).
