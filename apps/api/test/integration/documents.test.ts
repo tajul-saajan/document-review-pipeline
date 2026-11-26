@@ -114,6 +114,18 @@ describe("GET /documents", () => {
     expect(body.map((d) => d.id)).toEqual(["doc-c", "doc-b", "doc-a"]);
   });
 
+  it("orders documents created at the same moment by id, so the list order is stable", async () => {
+    // Inserted out of id order, so returning rows in storage order would fail.
+    const sameMoment = new Date("2026-01-01T00:00:00Z");
+    await seedDocument(prisma, { id: "doc-b", createdAt: sameMoment });
+    await seedDocument(prisma, { id: "doc-c", createdAt: sameMoment });
+    await seedDocument(prisma, { id: "doc-a", createdAt: sameMoment });
+
+    const { body } = await listDocuments();
+
+    expect(body.map((d) => d.id)).toEqual(["doc-a", "doc-b", "doc-c"]);
+  });
+
   it("returns exactly the summary fields, with no PDF bytes or internal columns", async () => {
     await seedDocument(prisma, {
       id: "invoice-001",

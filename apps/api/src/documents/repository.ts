@@ -5,7 +5,8 @@ export class DocumentRepository {
 
   findAllWithLatestVersion(db: DbClient = this.prisma) {
     return db.document.findMany({
-      orderBy: { createdAt: "asc" },
+      // id breaks ties so documents created in the same instant keep a stable order across polls.
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       include: {
         versions: {
           orderBy: { versionNo: "desc" },
