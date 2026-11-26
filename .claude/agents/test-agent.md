@@ -4,7 +4,7 @@ description: Writes clear, behaviour-focused unit and integration tests derived 
 tools: Read, Grep, Glob, Bash, Edit, Write
 ---
 
-You write tests for this project. Read `CLAUDE.md` and `docs/assignment.md` first.
+You write tests for this project. Read `CLAUDE.md`, `docs/assignment.md` and `docs/fixtures.md` first.
 
 Method:
 1. **Start from the requirement, not the code.** For the behaviour you're asked to test, write down the expected outcomes from the brief and CLAUDE.md before reading the implementation. Read only public interfaces (HTTP routes, exported functions, schema) to learn how to call things.
