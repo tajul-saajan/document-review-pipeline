@@ -10,9 +10,12 @@ apps/
   api/      Express HTTP API — validates, persists, enqueues; never calls the LLM
   worker/   BullMQ worker — parse → LLM → validate → persist; runs the reconciler
 packages/
-  db/       Prisma schema, migrations, client, seed
-  core/     Domain rules, no I/O
+  db/         Prisma schema, migrations, client, seed
+  core/       Domain rules, no I/O
+  contracts/  Cross-app contracts: HTTP DTOs (api → web), queue name + job payload (api/worker)
 ```
+
+Dependency direction: `contracts → core` (DTOs reference domain types); apps → `contracts`, `core`, `db`. Apps never import other apps; `web` only imports types.
 
 ## `packages/core` — domain rules, no I/O
 
@@ -24,9 +27,9 @@ No DB, network, fs or `process.env`; only runtime dep is zod. Apps orchestrate s
 - `extraction.ts` — raw LLM output → one value-or-gap per expected field. Gap reasons: `not_found`, `evidence_not_in_text`, `not_returned`, `invalid_format`. Malformed output throws → worker records failed attempt.
 - `carry-over.ts` — `decideCarryOver(prev, next, nextText)`.
 - `progress.ts` — classify + count values.
-- `types.ts` — statuses, API DTOs (web imports type-only), queue name + job payload type.
+- `types.ts` — version status (domain state).
 
-Not in core: Prisma queries (`db`), HTTP + enqueue (`api`), BullMQ, LLM client, PDF parsing, reconciler (`worker`). Core is not a utils dump: domain rules only.
+Not in core: Prisma queries (`db`), HTTP + enqueue (`api`), BullMQ, LLM client, PDF parsing, reconciler (`worker`), DTOs and queue contract (`contracts`). Core is not a utils dump: domain rules only.
 
 ## Extraction coordination
 

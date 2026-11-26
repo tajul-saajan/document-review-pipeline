@@ -9,7 +9,7 @@ Feeds the README's "open decisions" section.
 | API framework | Express + multer (upload) + zod (validation) | Familiarity; Fastify's advantages not decisive at this size | 2026-11-27 |
 | Web | Vite + React SPA | No SSR/SEO need; less plumbing than Next.js | 2026-11-27 |
 | ORM | Prisma | Brief allows; JD stack | 2026-11-27 |
-| Monorepo layout | `apps/web`, `apps/api`, `apps/worker`, `packages/db`, `packages/core` | See `docs/architecture.md` | 2026-11-27 |
+| Monorepo layout | `apps/web`, `apps/api`, `apps/worker`, `packages/db`, `packages/core`, `packages/contracts` | See `docs/architecture.md` | 2026-11-27 |
 | Separate api / worker apps | Two apps, one Dockerfile, two compose services | Compiler-enforced boundary (api can't import LLM/PDF code), separate deps, real kill-mid-extraction behaviour | 2026-11-27 |
 | System of record | Postgres owns all state; Redis is delivery only | Redis loss must lose nothing; Postgres can regenerate the queue | 2026-11-27 |
 | PDF storage | `bytea` in Postgres | Tiny files; no shared volume between api and worker; one durable store | 2026-11-27 |
@@ -24,6 +24,10 @@ Feeds the README's "open decisions" section.
 | PDF parsing | `unpdf` (`extractText`, `mergePages: true`); its output stored as the version's text | Tested on all fixtures: clean text. `pdf-parse` 1.x fails (`bad XRef entry`); raw `pdfjs-dist` same output, more code | 2026-11-27 |
 | LLM | Anthropic `@anthropic-ai/sdk`, model `claude-opus-5-5`, effort `medium` set explicitly, structured outputs (`output_config.format`, zod schema per document type): per field `value \| null`, `evidence` (full labelled line, verbatim), `not_found_reason` | Schema-guaranteed shape; core still verifies every quote. Citations rejected: incompatible with structured outputs and we'd validate anyway. ~$0.01–0.03 per extraction | 2026-11-27 |
 | LLM refusal / SDK retries | `stop_reason: "refusal"` → failed attempt. SDK's default request retries (429/5xx) kept — distinct from our manual extraction retry | One failure model | 2026-11-27 |
+| Cross-app contracts | Separate `packages/contracts` (DTOs, queue name + job payload), depends on `core` | Producer and consumer must share one definition (compiler-checked); not domain rules, so not in `core`; apps must not import apps | 2026-11-27 |
+| Enumerations in TS | `const` objects (`DocumentType.Invoice`) + derived union type; no TS `enum` | Values arrive as plain strings (JSON, HTTP, DB, LLM) → no casts; same shape Prisma generates; erasable syntax; runtime list for zod | 2026-11-27 |
+| Category columns | `documents.type`, `extracted_values.field_type` as `TEXT` (not `VARCHAR(n)`: identical storage in Postgres) | Open-ended sets; validated at every write boundary (zod on requests, seed on manifest, core on LLM output) | 2026-11-27 |
+| State columns | Version status, review action, attempt outcome as Postgres enums; `core` mirrors them as `const` objects with a compile-time equality check in `db` | Closed state sets that always change with code; an invalid status would silently escape the reconciler ("stuck forever"); Prisma types catch typos at compile time | 2026-11-27 |
 | Docs layout | `CLAUDE.md` lean index; living docs `docs/decisions.md`, `docs/architecture.md`, `docs/fixtures.md` with plain names | CLAUDE.md loads every session; living docs are edited, so no dated names | 2026-11-27 |
 
 ## Open
