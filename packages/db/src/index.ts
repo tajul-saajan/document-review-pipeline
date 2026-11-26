@@ -1,7 +1,10 @@
 import type { VersionStatus as CoreVersionStatus } from "@lomi/core";
-import { PrismaClient, type VersionStatus as DbVersionStatus } from "@prisma/client";
+import { type Prisma, PrismaClient, type VersionStatus as DbVersionStatus } from "@prisma/client";
 
 export * from "@prisma/client";
+
+// Repositories accept either, so a service can compose several of them in one transaction.
+export type DbClient = PrismaClient | Prisma.TransactionClient;
 
 export function createPrismaClient(): PrismaClient {
   return new PrismaClient();

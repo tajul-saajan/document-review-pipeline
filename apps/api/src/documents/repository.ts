@@ -1,11 +1,9 @@
-import type { Prisma, PrismaClient } from "@lomi/db";
-
-type Db = PrismaClient | Prisma.TransactionClient;
+import type { DbClient, PrismaClient } from "@lomi/db";
 
 export class DocumentRepository {
   constructor(private readonly prisma: PrismaClient) {}
 
-  findAllWithLatestVersion(db: Db = this.prisma) {
+  findAllWithLatestVersion(db: DbClient = this.prisma) {
     return db.document.findMany({
       orderBy: { createdAt: "asc" },
       include: {
