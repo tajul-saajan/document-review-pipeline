@@ -31,23 +31,24 @@ async function seed(): Promise<void> {
     for (const { id, type, title, versions } of manifest) {
       const first = versions.find(({ version }) => version === 1);
       if (!first) throw new Error(`manifest entry ${id} has no version 1`);
+      // Read before the transaction so a missing file fails without leaving anything behind.
+      const pdf = await readFile(path.join(fixturesDir, first.file));
 
-      await prisma.document.upsert({
-        where: { id },
-        create: { id, type, title },
-        update: {},
-      });
+      // One transaction: a document must never exist without its first version.
+      await prisma.$transaction(async (tx) => {
+        await tx.document.upsert({
+          where: { id },
+          create: { id, type, title },
+          update: {},
+        });
 
-      // Empty update: re-runs (every `docker compose up`) must not reset a version
-      // that has already been extracted or reviewed.
-      await prisma.documentVersion.upsert({
-        where: { documentId_versionNo: { documentId: id, versionNo: 1 } },
-        create: {
-          documentId: id,
-          versionNo: 1,
-          pdf: await readFile(path.join(fixturesDir, first.file)),
-        },
-        update: {},
+        // Empty update: re-runs (every `docker compose up`) must not reset a version
+        // that has already been extracted or reviewed.
+        await tx.documentVersion.upsert({
+          where: { documentId_versionNo: { documentId: id, versionNo: 1 } },
+          create: { documentId: id, versionNo: 1, pdf },
+          update: {},
+        });
       });
     }
     console.log(`seeded ${manifest.length} documents (version 1)`);
