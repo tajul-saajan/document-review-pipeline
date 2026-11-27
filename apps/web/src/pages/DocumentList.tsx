@@ -1,12 +1,13 @@
 import type { DocumentSummaryDto } from "@lomi/contracts";
 import { VersionStatus } from "@lomi/core";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 import { Progress } from "../components/Progress";
 import { StatusBadge } from "../components/StatusBadge";
+import { UploadForm } from "../components/UploadForm";
 import { DOCUMENT_TYPE_LABELS, isInFlight } from "../lib/labels";
 import { POLL_MS } from "../query";
-import { Link, documentPath } from "../router";
+import { documentPath, Link, navigate } from "../router";
 
 // What needs the reviewer first: failures, then documents with values to review, then the rest.
 function urgency(d: DocumentSummaryDto): number {
@@ -17,11 +18,21 @@ function urgency(d: DocumentSummaryDto): number {
 }
 
 export function DocumentList() {
+  const queryClient = useQueryClient();
   const { data, error, isPending } = useQuery({
     queryKey: ["documents"],
     queryFn: api.listDocuments,
     refetchInterval: (query) =>
       query.state.data?.some((d) => isInFlight(d.status)) ? POLL_MS : false,
+  });
+
+  const upload = useMutation({
+    mutationFn: ({ file, type }: { file: File; type: string }) =>
+      api.uploadDocument({ file, type }),
+    onSuccess: async (created) => {
+      await queryClient.invalidateQueries({ queryKey: ["documents"] });
+      navigate(documentPath(created.id));
+    },
   });
 
   if (isPending) return <p className="muted">Loading…</p>;
@@ -31,6 +42,15 @@ export function DocumentList() {
   return (
     <section>
       <h1>Documents</h1>
+      <div className="panel">
+        <UploadForm
+          label="Upload document"
+          withType
+          busy={upload.isPending}
+          error={upload.error?.message ?? null}
+          onUpload={upload.mutateAsync}
+        />
+      </div>
       {documents.length === 0 ? (
         <p className="muted">No documents yet.</p>
       ) : (

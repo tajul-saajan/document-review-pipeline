@@ -1,11 +1,12 @@
 import type { DocumentDetailDto, ReviewRequestDto, ValueDto } from "@lomi/contracts";
 import { countProgress, ReviewState, VersionStatus } from "@lomi/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { api } from "../api";
 import { DocumentText } from "../components/DocumentText";
 import { Progress } from "../components/Progress";
 import { StatusBadge } from "../components/StatusBadge";
+import { UploadForm } from "../components/UploadForm";
 import { ValueCard } from "../components/ValueCard";
 import { DOCUMENT_TYPE_LABELS, isInFlight, STATUS_LABELS } from "../lib/labels";
 import { POLL_MS } from "../query";
@@ -32,6 +33,23 @@ export function DocumentDetail({ id, version }: { id: string; version?: number }
       void queryClient.invalidateQueries({ queryKey: ["documents"] });
     },
   });
+
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["document", id] }),
+      queryClient.invalidateQueries({ queryKey: ["documents"] }),
+    ]);
+
+  const upload = useMutation({
+    mutationFn: ({ file }: { file: File }) => api.uploadVersion(id, file),
+    onSuccess: async () => {
+      // The new version is the current one now; show it (it starts as queued).
+      if (version) navigate(documentPath(id));
+      await refresh();
+    },
+  });
+
+  const retry = useMutation({ mutationFn: () => api.retry(id), onSuccess: refresh });
 
   const spans = useMemo(
     () =>
@@ -78,7 +96,28 @@ export function DocumentDetail({ id, version }: { id: string; version?: number }
         </div>
       </div>
 
-      <VersionBanner data={data} />
+      <div className="panel">
+        <UploadForm
+          label="Upload new version"
+          withType={false}
+          busy={upload.isPending}
+          error={upload.error?.message ?? null}
+          onUpload={upload.mutateAsync}
+        />
+      </div>
+
+      <VersionBanner
+        data={data}
+        retry={
+          <>
+            {" "}
+            <button disabled={retry.isPending} onClick={() => retry.mutate()}>
+              {retry.isPending ? "Retrying…" : "Retry extraction"}
+            </button>
+            {retry.error && <span className="error"> {retry.error.message}</span>}
+          </>
+        }
+      />
 
       {shown.status === VersionStatus.Extracted && (
         <div className="columns">
@@ -134,7 +173,7 @@ function VersionSwitcher({ data }: { data: DocumentDetailDto }) {
 }
 
 // Explains why the shown version has no values to review, and where to look instead.
-function VersionBanner({ data }: { data: DocumentDetailDto }) {
+function VersionBanner({ data, retry }: { data: DocumentDetailDto; retry: ReactNode }) {
   const shown = data.version;
   const latestExtracted = data.versions
     .filter((v) => v.status === VersionStatus.Extracted && v.versionNo !== shown.versionNo)
@@ -176,7 +215,8 @@ function VersionBanner({ data }: { data: DocumentDetailDto }) {
     case VersionStatus.Failed:
       return (
         <div className="banner failed">
-          Extraction of v{shown.versionNo} failed: {shown.lastError ?? "unknown error"}.{fallback}
+          Extraction of v{shown.versionNo} failed: {shown.lastError ?? "unknown error"}.{retry}
+          {fallback}
         </div>
       );
     default:
