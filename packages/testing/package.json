@@ -26,7 +26,7 @@
     "ioredis": "^5.11.1",
     "testcontainers": "^11.14.0"
   },
-  "devDependencies": {
+  "peerDependencies": {
     "vitest": "^3.2.7"
   }
 }
