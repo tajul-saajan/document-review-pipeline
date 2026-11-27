@@ -56,6 +56,14 @@ export function displayValue(v: Pick<ValueDto, "value" | "sourceText" | "currenc
   return v.sourceText ?? (v.currency ? `${v.value} ${v.currency}` : v.value);
 }
 
+// A gap the reviewer approved: they confirmed the field really isn't in the document (the
+// annotation model's meaning of approving a gap, see docs/decisions.md).
+export function isConfirmedMissing(
+  v: Pick<ValueDto, "value"> & { review: { action: string } | null },
+): boolean {
+  return v.value === null && v.review?.action === "approve";
+}
+
 // A value changed when its reading differs from the previous version's, including moving into
 // or out of a gap. Compares canonical value + currency, not the printed form, so a reformatted
 // but equal amount isn't flagged.

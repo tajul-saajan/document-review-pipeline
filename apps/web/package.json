@@ -18,9 +18,11 @@
   "devDependencies": {
     "@lomi/contracts": "workspace:*",
     "@lomi/core": "workspace:*",
+    "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^5.2.0",
+    "jsdom": "^29.1.1",
     "vite": "^7.3.8"
   }
 }

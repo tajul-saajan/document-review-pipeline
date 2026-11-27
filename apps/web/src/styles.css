@@ -377,6 +377,15 @@ table.documents th {
   color: var(--pending);
 }
 
+.gap.settled {
+  border-style: solid;
+  background: var(--approved-bg);
+}
+
+.gap.settled strong {
+  color: var(--approved);
+}
+
 .annotation,
 .previous {
   margin-top: 8px;
