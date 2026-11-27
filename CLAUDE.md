@@ -13,13 +13,13 @@ whose evidence didn't change.
 
 ## Read before
 
-| When                                         | Read                                                          |
-| -------------------------------------------- | ------------------------------------------------------------- |
-| Any design or implementation change          | `docs/decisions.md` (agreed choices + open questions)         |
-| Touching packages, schema or extraction flow | `docs/architecture.md`                                        |
-| Writing prompts, evidence logic or tests     | `docs/fixtures.md`                                            |
-| Checking a requirement                       | `docs/assignment.md` (frozen brief; root `README.md` is ours) |
-| Judging fit to the role                      | `docs/jd.md`                                                  |
+| When                                         | Read                                                            |
+| -------------------------------------------- | --------------------------------------------------------------- |
+| Any design or implementation change          | `docs/decisions.md` (agreed choices + open questions)           |
+| Touching packages, schema or extraction flow | `docs/architecture.md`, `docs/flows.md` (keep diagrams in sync) |
+| Writing prompts, evidence logic or tests     | `docs/fixtures.md`                                              |
+| Checking a requirement                       | `docs/assignment.md` (frozen brief; root `README.md` is ours)   |
+| Judging fit to the role                      | `docs/jd.md`                                                    |
 
 Record a decision in `docs/decisions.md` when it's made, not after.
 

@@ -5,7 +5,8 @@ from**, and a human approves or corrects every value. When a revised PDF arrives
 whose evidence didn't change is carried over, so the reviewer only re-checks what changed.
 
 The brief: [`docs/assignment.md`](docs/assignment.md). Every decision with its alternatives:
-[`docs/decisions.md`](docs/decisions.md).
+[`docs/decisions.md`](docs/decisions.md). Sequence diagrams for upload, extraction, review, new
+versions and recovery: [`docs/flows.md`](docs/flows.md).
 
 ## Run it
 
@@ -111,7 +112,7 @@ Nothing is deleted; earlier versions stay queryable (`GET /documents/:id?version
 
 **Redis delivers work; Postgres decides it.** Redis only ever holds "look at version X"
 (`jobId = versionId`) and can be flushed at any time. Status, leases, values, reviews and attempt
-logs are in Postgres.
+logs are in Postgres. Step by step, as sequence diagrams: [`docs/flows.md`](docs/flows.md).
 
 1. **Upload** commits the version as `queued`, then enqueues — a fast path that is skipped, never
    failing the request, if Redis is down.
@@ -132,19 +133,23 @@ Redis, and every path ends in `extracted`, `failed` (retryable) or `superseded`;
 ```mermaid
 stateDiagram-v2
     direction LR
-    [*] --> queued: upload (PDF stored, then enqueued)
-    queued --> queued: Redis down or flushed, reconciler re-enqueues from Postgres
-    queued --> extracting: worker claims (lease + claim token)
-    extracting --> extracted: values and carried reviews saved in one transaction
-    extracting --> failed: LLM or parse error (error, prompt, raw response stored)
-    extracting --> extracting: worker killed, lease expires, reclaimed (under 3 attempts)
-    extracting --> failed: lease expired at the 3rd attempt (worker_crashed_repeatedly)
-    failed --> queued: Retry (current version only)
-    queued --> superseded: newer version uploaded
-    extracting --> superseded: newer version uploaded (the run's writes are fenced out)
+    [*] --> queued: upload
+    queued --> queued: Redis lost, reconciler re-enqueues
+    queued --> extracting: worker claims
+    extracting --> extracted: values saved
+    extracting --> failed: LLM or parse error
+    extracting --> extracting: worker died, lease reclaimed
+    extracting --> failed: 3rd crash
+    failed --> queued: Retry
+    queued --> superseded: newer version
+    extracting --> superseded: newer version
     extracted --> [*]
     superseded --> [*]
 ```
+
+Retry applies to the current version only. A superseded run is fenced out by its claim token and
+stores nothing. A failure keeps the error, prompt and raw response; after three crashed attempts
+the error is `worker_crashed_repeatedly`.
 
 Scenarios that change no status:
 
