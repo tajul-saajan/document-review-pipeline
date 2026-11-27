@@ -262,7 +262,8 @@ describe("lease renewal", () => {
 
     await new Promise((resolve) => setTimeout(resolve, leaseMs * 3));
 
-    expect(await repository.findReclaimableIds(MAX_ATTEMPTS)).not.toContain(versionId);
+    const reclaimable = await repository.findReclaimable(MAX_ATTEMPTS);
+    expect(reclaimable.map(({ id }) => id)).not.toContain(versionId);
     expect(await serviceWith(parsesTo("intruder"), { leaseMs }).process(versionId)).toBe("skipped");
     slow.succeed("slow text");
     expect(await slowRun).toBe("extracted");

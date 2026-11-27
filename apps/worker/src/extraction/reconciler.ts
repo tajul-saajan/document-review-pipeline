@@ -19,14 +19,18 @@ export class Reconciler {
     const crashLooped = await this.versions.failCrashLooped(this.maxAttempts);
     if (crashLooped > 0) console.warn(`marked ${crashLooped} crash-looping version(s) failed`);
 
-    const ids = [
-      ...(await this.versions.findQueuedIds()),
-      ...(await this.versions.findReclaimableIds(this.maxAttempts)),
-    ];
-    for (const versionId of ids) {
+    const queued = await this.versions.findQueuedIds();
+    const reclaimable = await this.versions.findReclaimable(this.maxAttempts);
+    for (const versionId of queued) {
       await this.queue.add("extract", { versionId }, extractionJobOptions(versionId));
     }
-    if (ids.length > 0) console.log(`reconciler enqueued ${ids.length} version(s)`);
+    // Under an attempt-specific id: the dead worker's job for this version may still be active
+    // in Redis, and an equal id would be dropped (see extractionJobOptions).
+    for (const { id: versionId, attempts } of reclaimable) {
+      await this.queue.add("extract", { versionId }, extractionJobOptions(versionId, attempts));
+    }
+    const count = queued.length + reclaimable.length;
+    if (count > 0) console.log(`reconciler enqueued ${count} version(s)`);
   }
 
   start(intervalMs: number): void {

@@ -59,6 +59,12 @@ async function queuedJobIds(): Promise<string[]> {
   return jobs.map((job) => job.id!).sort();
 }
 
+// The versions jobs are waiting for, whatever their job id (a reclaim carries the attempt).
+async function waitingVersionIds(): Promise<string[]> {
+  const jobs = await queue.getJobs(["waiting", "delayed", "prioritized"]);
+  return jobs.map((job) => job.data.versionId).sort();
+}
+
 // The worker process as main.ts wires it, with a fake parser in place of the PDF/LLM call.
 function startWorker(parse: (pdf: Uint8Array) => Promise<string>) {
   const service = new ExtractionService(prisma, repository, parse, noFieldsExtractor, {
@@ -89,7 +95,7 @@ describe("reconciler: expired leases at the attempt cap", () => {
 
     await new Reconciler(repository, queue, MAX_ATTEMPTS).runOnce();
 
-    expect(await queuedJobIds()).toEqual([versionId]);
+    expect(await waitingVersionIds()).toEqual([versionId]);
     expect((await getVersion(prisma, versionId)).status).toBe("extracting");
     expect(await repository.claim(versionId, LEASE_MS, MAX_ATTEMPTS)).not.toBeNull();
   });
@@ -144,7 +150,7 @@ describe("reconciler: expired leases at the attempt cap", () => {
 
     await new Reconciler(repository, queue, MAX_ATTEMPTS).runOnce();
 
-    const enqueued = new Set(await queuedJobIds());
+    const enqueued = new Set(await waitingVersionIds());
     for (const id of ids) {
       const { status } = await getVersion(prisma, id);
       const handled = enqueued.has(id) !== (status === "failed");
@@ -167,6 +173,52 @@ describe("reconciler: expired leases at the attempt cap", () => {
     expect(version.lastError).toBe("worker_crashed_repeatedly");
     expect(version.attempts).toBe(MAX_ATTEMPTS);
     expect(await repository.claim(versionId, LEASE_MS, MAX_ATTEMPTS)).toBeNull();
+  });
+});
+
+describe("recovery after a worker is killed mid-extraction (Redis intact)", () => {
+  // Without a flush, the killed worker's job is still `active` in Redis, holding a BullMQ lock
+  // that outlives the process (30s) until BullMQ's stalled check frees it (up to ~60s). Recovery
+  // must not wait for that: it is driven by the Postgres lease.
+  it("re-delivers the version at once although the dead worker's job is still active", async () => {
+    const versionId = await seedVersion(prisma, {
+      status: "extracting",
+      attempts: 1,
+      leaseExpiresAt: inThePast(),
+      claimToken: randomUUID(),
+    });
+
+    // The dead worker's footprint: its job taken (active, locked) and never finished.
+    await queue.add("extract", { versionId }, extractionJobOptions(versionId));
+    const deadConnection = createTestRedis();
+    const dead = new Worker<ExtractionJob>(EXTRACTION_QUEUE, null, {
+      connection: deadConnection,
+      autorun: false,
+    });
+    workers.push(dead);
+    workerConnections.push(deadConnection);
+    const abandoned = await dead.getNextJob("dead-worker-token");
+    expect(abandoned?.id).toBe(versionId);
+    expect(await queue.getActiveCount()).toBe(1);
+
+    // Restart: reconciler passes, repeated as they are every 10s.
+    const reconciler = new Reconciler(repository, queue, MAX_ATTEMPTS);
+    await reconciler.runOnce();
+    await reconciler.runOnce();
+
+    expect(await waitingVersionIds()).toEqual([versionId]);
+
+    startWorker(async () => "recovered text");
+    // Well inside BullMQ's 30s lock: only the reconciler's job can have done this.
+    await waitFor(async () => (await getVersion(prisma, versionId)).status === "extracted", {
+      timeoutMs: 10_000,
+    });
+
+    const version = await getVersion(prisma, versionId);
+    expect(version.parsedText).toBe("recovered text");
+    expect(version.attempts).toBe(2);
+    const attempts = await getAttempts(prisma, versionId);
+    expect(attempts.map(({ outcome }) => outcome)).toEqual(["succeeded"]);
   });
 });
 

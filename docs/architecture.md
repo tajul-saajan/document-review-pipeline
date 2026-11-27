@@ -52,8 +52,8 @@ Not in core: Prisma queries (`db`), HTTP + enqueue (`api`), BullMQ, LLM client, 
 - While running, the worker renews its lease every `LEASE_MS / 3` (30s lease). Renewal and both terminal writes (`markExtracted`, `markFailed`) match on `claim_token`, so a run whose lease expired and was reclaimed can't overwrite the run that reclaimed it.
 - Results (version status, attempt row, values, carried reviews) in one transaction; `UNIQUE(version_id, field)` as backstop.
 - Errors → version `failed` + `last_error` first, then the attempt row, in one transaction (a fenced-out run records nothing).
-- Reconciler (worker, startup + every 10s): marks expired leases at the cap `failed`; re-enqueues `queued` and reclaimable versions. Both derive from one expired-lease condition so every expired lease matches exactly one branch.
-- Worst-case recovery after a crash: `LEASE_MS + RECONCILE_INTERVAL_MS` ≈ 40s. A plain `docker compose restart` lets in-flight jobs finish (60s stop grace period).
+- Reconciler (worker, startup + every 10s): marks expired leases at the cap `failed`; re-enqueues `queued` and reclaimable versions. Both derive from one expired-lease condition so every expired lease matches exactly one branch. Reclaims are enqueued as `jobId = <versionId>-attempt-<n>`: a killed worker's job stays `active` in Redis until BullMQ's stalled check frees it (up to ~60s with the defaults), and an equal id would be dropped until then. The leftover job is harmless (its claim matches nothing).
+- Worst-case recovery after a crash: `LEASE_MS + RECONCILE_INTERVAL_MS` ≈ 40s, whether or not Redis survived; BullMQ's stall timing plays no part. A plain `docker compose restart` lets in-flight jobs finish (60s stop grace period).
 - BullMQ `error` events are logged, not fatal: ioredis reconnects on its own.
 
 ## Schema

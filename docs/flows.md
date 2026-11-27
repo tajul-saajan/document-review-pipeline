@@ -145,7 +145,7 @@ sequenceDiagram
     loop worker start-up, then every 10s
         Worker->>PG: lease expired at 3 attempts → failed (worker_crashed_repeatedly) + attempt row
         Worker->>PG: find queued versions + expired leases under 3 attempts
-        Worker->>Redis: re-add their jobs (jobId = versionId, so no duplicates)
+        Worker->>Redis: re-add: queued as jobId = versionId, expired leases as<br/>versionId-attempt-n (a dead worker's job may still be active)
     end
     Redis->>Worker: job → claim and extract as in flow 2
 

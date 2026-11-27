@@ -217,12 +217,15 @@ export class ExtractionRepository {
     return rows.map(({ id }) => id);
   }
 
-  async findReclaimableIds(maxAttempts: number, db: DbClient = this.prisma): Promise<string[]> {
-    const rows = await db.documentVersion.findMany({
+  // With the attempt count, so the reconciler can enqueue the reclaim under its own job id.
+  findReclaimable(
+    maxAttempts: number,
+    db: DbClient = this.prisma,
+  ): Promise<{ id: string; attempts: number }[]> {
+    return db.documentVersion.findMany({
       where: reclaimable(new Date(), maxAttempts),
-      select: { id: true },
+      select: { id: true, attempts: true },
     });
-    return rows.map(({ id }) => id);
   }
 
   // Also writes a failed attempt row so the version's history explains the failure; the
