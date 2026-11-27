@@ -2,10 +2,19 @@ import type {
   DocumentType,
   FieldType,
   GapReason,
+  ProgressCounts,
   ReviewAction,
   ReviewState,
   VersionStatus,
 } from "@lomi/core";
+
+export type ProgressCountsDto = ProgressCounts;
+
+// Counts for the document's current version; all zero until that version is extracted.
+export interface ProgressDto extends ProgressCountsDto {
+  versionNo: number;
+  status: VersionStatus;
+}
 
 export interface DocumentSummaryDto {
   id: string;
@@ -13,6 +22,7 @@ export interface DocumentSummaryDto {
   title: string;
   currentVersion: number;
   status: VersionStatus;
+  progress: ProgressCountsDto;
 }
 
 export interface ReviewDto {
