@@ -1,3 +1,4 @@
+import { Prisma } from "@lomi/db";
 import express from "express";
 import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
@@ -43,6 +44,21 @@ describe("API error responses", () => {
       code: "VERSION_IN_PROGRESS",
       message: "Version is still extracting",
     });
+  });
+
+  it("returns 409 CONFLICT, not 500, for a unique-constraint violation", async () => {
+    const res = await request(
+      appWith(() => {
+        throw new Prisma.PrismaClientKnownRequestError(
+          "Unique constraint failed on the fields: (`document_id`,`version_no`)",
+          { code: "P2002", clientVersion: Prisma.prismaVersion.client },
+        );
+      }),
+    ).post("/thing");
+
+    expect(res.status).toBe(409);
+    expect(res.body.error).toEqual({ code: "CONFLICT", message: expect.any(String) });
+    expect(res.body.error.message).not.toContain("document_id");
   });
 
   it("returns 422 with field details for a validation failure", async () => {

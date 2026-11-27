@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { DocumentRepository } from "../../src/documents/repository.js";
+import { HttpError } from "../../src/errors.js";
 import { DocumentService, type UploadInput } from "../../src/documents/service.js";
 import type { JobQueue } from "../../src/queue.js";
 
@@ -134,5 +135,83 @@ describe("DocumentService.uploadDocument", () => {
     const result = await service.uploadDocument(upload);
 
     expect(result).toMatchObject({ currentVersion: 1, status: "queued" });
+  });
+});
+
+type NextVersion = Awaited<ReturnType<DocumentRepository["createNextVersion"]>>;
+
+const nextVersion: NonNullable<NextVersion> = {
+  document: { id: "doc-1", type: "invoice", title: "Meridian invoice" },
+  version: { id: "version-2", versionNo: 2, status: "queued" },
+};
+
+function versionService(
+  createNextVersion: () => Promise<NextVersion>,
+  enqueue: JobQueue["enqueue"] = vi.fn().mockResolvedValue(true),
+) {
+  const repository = { createNextVersion: vi.fn(createNextVersion) };
+  const queue = { enqueue: vi.fn(enqueue) };
+  const service = new DocumentService(repository as unknown as DocumentRepository, queue);
+  return { service, queue };
+}
+
+describe("DocumentService.addVersion", () => {
+  it("returns the document's summary at the new version", async () => {
+    const { service } = versionService(async () => nextVersion);
+
+    expect(await service.addVersion("doc-1", upload.pdf)).toStrictEqual({
+      id: "doc-1",
+      type: "invoice",
+      title: "Meridian invoice",
+      currentVersion: 2,
+      status: "queued",
+    });
+  });
+
+  it("throws a 404 NOT_FOUND HttpError for an unknown document and enqueues nothing", async () => {
+    const { service, queue } = versionService(async () => null);
+
+    const error = await service.addVersion("doc-missing", upload.pdf).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(HttpError);
+    expect(error).toMatchObject({ status: 404, code: "NOT_FOUND" });
+    expect(queue.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("enqueues the new version only after it has been stored", async () => {
+    let commit!: (created: NextVersion) => void;
+    const { service, queue } = versionService(
+      () => new Promise<NextVersion>((resolve) => (commit = resolve)),
+    );
+
+    const pending = service.addVersion("doc-1", upload.pdf);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(queue.enqueue).not.toHaveBeenCalled();
+
+    commit(nextVersion);
+    await pending;
+    expect(queue.enqueue).toHaveBeenCalledExactlyOnceWith("version-2");
+  });
+
+  it("does not enqueue anything when storing the version fails", async () => {
+    const dbError = new Error("connection lost");
+    const { service, queue } = versionService(async () => {
+      throw dbError;
+    });
+
+    await expect(service.addVersion("doc-1", upload.pdf)).rejects.toBe(dbError);
+    expect(queue.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("still succeeds when the enqueue reports failure, leaving the version queued", async () => {
+    const { service } = versionService(
+      async () => nextVersion,
+      async () => false,
+    );
+
+    expect(await service.addVersion("doc-1", upload.pdf)).toMatchObject({
+      currentVersion: 2,
+      status: "queued",
+    });
   });
 });
