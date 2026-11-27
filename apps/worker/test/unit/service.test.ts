@@ -24,6 +24,15 @@ function setup({
     markExtracted: vi.fn().mockResolvedValue(markExtracted),
     markFailed: vi.fn().mockResolvedValue(markFailed),
     recordAttempt: vi.fn().mockResolvedValue(undefined),
+    createValues: vi.fn().mockResolvedValue(undefined),
+  };
+  const extractor = {
+    extract: vi.fn().mockResolvedValue({
+      model: "fake-model",
+      prompt: "fake prompt",
+      rawResponse: {},
+      output: { fields: [] },
+    }),
   };
   // A transaction runner, not a Prisma mock: it hands the callback a client and propagates
   // its rejection, which is all the service relies on.
@@ -35,9 +44,10 @@ function setup({
     prisma,
     repository as unknown as ExtractionRepository,
     parsePdf,
+    extractor,
     { leaseMs: 60_000, maxAttempts: 3 },
   );
-  return { service, repository, parsePdf };
+  return { service, repository, parsePdf, extractor };
 }
 
 describe("ExtractionService.process", () => {
@@ -80,6 +90,7 @@ describe("ExtractionService.process", () => {
       VERSION_ID,
       TOKEN,
       "Invalid PDF structure",
+      undefined,
       expect.anything(),
     );
     expect(repository.recordAttempt).toHaveBeenCalledWith(
@@ -98,6 +109,7 @@ describe("ExtractionService.process", () => {
       VERSION_ID,
       TOKEN,
       "boom",
+      undefined,
       expect.anything(),
     );
   });

@@ -69,6 +69,10 @@ services:
       REDIS_URL: redis://redis:6379
       LEASE_MS: ${LEASE_MS:-30000}
       RECONCILE_INTERVAL_MS: ${RECONCILE_INTERVAL_MS:-10000}
+      # Empty when unset: the worker still starts and extractions fail visibly until a key is set.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-claude-opus-5-5}
+      LLM_EFFORT: ${LLM_EFFORT:-medium}
     depends_on:
       setup:
         condition: service_completed_successfully

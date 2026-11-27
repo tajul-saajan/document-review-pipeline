@@ -1,8 +1,10 @@
+import Anthropic from "@anthropic-ai/sdk";
 import { EXTRACTION_QUEUE, type ExtractionJob } from "@lomi/contracts";
 import { createPrismaClient } from "@lomi/db";
 import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
 import { loadConfig } from "./config.js";
+import { ClaudeExtractor, type Extractor, MissingKeyExtractor } from "./extraction/llm.js";
 import { parsePdf } from "./extraction/pdf.js";
 import { Reconciler } from "./extraction/reconciler.js";
 import { ExtractionRepository } from "./extraction/repository.js";
@@ -24,8 +26,23 @@ const config = loadConfig();
 const connection = new Redis(config.REDIS_URL, { maxRetriesPerRequest: null });
 const prisma = createPrismaClient(config.DATABASE_URL);
 
+let extractor: Extractor;
+if (config.ANTHROPIC_API_KEY) {
+  const client = new Anthropic({
+    apiKey: config.ANTHROPIC_API_KEY,
+    timeout: config.LLM_TIMEOUT_MS,
+  });
+  extractor = new ClaudeExtractor(client.beta.messages, {
+    model: config.LLM_MODEL,
+    effort: config.LLM_EFFORT,
+  });
+} else {
+  console.warn("ANTHROPIC_API_KEY is not set: extractions will fail until it is configured");
+  extractor = new MissingKeyExtractor();
+}
+
 const versions = new ExtractionRepository(prisma);
-const extraction = new ExtractionService(prisma, versions, parsePdf, {
+const extraction = new ExtractionService(prisma, versions, parsePdf, extractor, {
   leaseMs: config.LEASE_MS,
   maxAttempts: config.MAX_ATTEMPTS,
 });

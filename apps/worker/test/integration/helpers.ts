@@ -1,6 +1,18 @@
 import { randomUUID } from "node:crypto";
 import type { PrismaClient, VersionStatus } from "@lomi/db";
 import { fixturePdf } from "@lomi/testing";
+import type { Extractor } from "../../src/extraction/llm.js";
+
+// Stand-in for the LLM where a test is about claims, leases or recovery rather than values:
+// returns no fields, so every expected field becomes a not_returned gap.
+export const noFieldsExtractor: Extractor = {
+  extract: async () => ({
+    model: "fake-model",
+    prompt: "fake prompt",
+    rawResponse: {},
+    output: { fields: [] },
+  }),
+};
 
 export interface VersionSeed {
   status?: VersionStatus;

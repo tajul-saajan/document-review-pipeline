@@ -15,6 +15,7 @@ import {
   getVersion,
   inThePast,
   inTheFuture,
+  noFieldsExtractor,
   seedVersion,
 } from "./helpers.js";
 
@@ -60,7 +61,7 @@ async function queuedJobIds(): Promise<string[]> {
 
 // The worker process as main.ts wires it, with a fake parser in place of the PDF/LLM call.
 function startWorker(parse: (pdf: Uint8Array) => Promise<string>) {
-  const service = new ExtractionService(prisma, repository, parse, {
+  const service = new ExtractionService(prisma, repository, parse, noFieldsExtractor, {
     leaseMs: LEASE_MS,
     maxAttempts: MAX_ATTEMPTS,
   });
@@ -173,7 +174,7 @@ describe("recovery after Redis FLUSHALL and a worker killed mid-extraction", () 
   it("re-enqueues unfinished versions from Postgres and a new worker completes them", async () => {
     // Already done before the flush: must be left exactly as it was.
     const doneId = await seedVersion(prisma);
-    await new ExtractionService(prisma, repository, async () => "done text", {
+    await new ExtractionService(prisma, repository, async () => "done text", noFieldsExtractor, {
       leaseMs: LEASE_MS,
       maxAttempts: MAX_ATTEMPTS,
     }).process(doneId);
@@ -185,7 +186,7 @@ describe("recovery after Redis FLUSHALL and a worker killed mid-extraction", () 
     // Mid-extraction when its worker was killed: the run never finishes on its own.
     const killedId = await seedVersion(prisma);
     const killed = blockingParser();
-    const killedRun = new ExtractionService(prisma, repository, killed.parse, {
+    const killedRun = new ExtractionService(prisma, repository, killed.parse, noFieldsExtractor, {
       leaseMs: LEASE_MS,
       maxAttempts: MAX_ATTEMPTS,
     }).process(killedId);

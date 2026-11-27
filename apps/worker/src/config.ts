@@ -9,6 +9,15 @@ const envSchema = z.object({
   MAX_ATTEMPTS: z.coerce.number().int().positive().default(3),
   RECONCILE_INTERVAL_MS: z.coerce.number().int().positive().default(10_000),
   CONCURRENCY: z.coerce.number().int().positive().default(2),
+  // Optional so the stack starts without a key; extractions then fail visibly and stay
+  // retryable instead of the worker refusing to boot. Compose passes "" when unset.
+  ANTHROPIC_API_KEY: z
+    .string()
+    .optional()
+    .transform((key) => key || undefined),
+  LLM_MODEL: z.string().min(1).default("claude-opus-5-5"),
+  LLM_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).default("medium"),
+  LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
 });
 
 export type Config = z.infer<typeof envSchema>;

@@ -1,4 +1,7 @@
+import { isDocumentType, toExtractedValues } from "@lomi/core";
 import { AttemptOutcome, type PrismaClient } from "@lomi/db";
+import { ZodError } from "zod";
+import { type DebugContext, type Extractor, ExtractionError, type LlmExtraction } from "./llm.js";
 import type { ExtractionRepository } from "./repository.js";
 
 export interface ExtractionOptions {
@@ -16,6 +19,7 @@ export class ExtractionService {
     private readonly prisma: PrismaClient,
     private readonly versions: ExtractionRepository,
     private readonly parsePdf: (pdf: Uint8Array) => Promise<string>,
+    private readonly extractor: Extractor,
     private readonly options: ExtractionOptions,
   ) {}
 
@@ -26,23 +30,34 @@ export class ExtractionService {
 
     const startedAt = new Date();
     const stopRenewing = this.keepLeaseAlive(versionId, claimToken);
+    // Kept outside the try so a failure at any later step can still store what was produced.
+    let parsedText: string | undefined;
+    let llm: LlmExtraction | undefined;
     try {
-      const { pdf } = await this.versions.findForExtraction(versionId);
-      const parsedText = await this.parsePdf(pdf);
+      const { pdf, document } = await this.versions.findForExtraction(versionId);
+      if (!isDocumentType(document.type)) {
+        throw new Error(`Unknown document type "${document.type}".`);
+      }
+      parsedText = await this.parsePdf(pdf);
+      llm = await this.extractor.extract(document.type, parsedText);
+      const values = toExtractedValues(document.type, parsedText, llm.output);
 
+      const { model, prompt, rawResponse } = llm;
+      const text = parsedText;
       await this.prisma.$transaction(async (tx) => {
-        if (!(await this.versions.markExtracted(versionId, claimToken, parsedText, tx))) {
+        if (!(await this.versions.markExtracted(versionId, claimToken, text, tx))) {
           throw new LeaseLostError();
         }
         await this.versions.recordAttempt(
-          { versionId, outcome: AttemptOutcome.succeeded, startedAt },
+          { versionId, outcome: AttemptOutcome.succeeded, startedAt, model, prompt, rawResponse },
           tx,
         );
+        await this.versions.createValues(versionId, values, tx);
       });
       return "extracted";
     } catch (err) {
       if (err instanceof LeaseLostError) return "skipped";
-      return await this.recordFailure(versionId, claimToken, startedAt, err);
+      return await this.recordFailure(versionId, claimToken, startedAt, err, parsedText, llm);
     } finally {
       stopRenewing();
     }
@@ -71,17 +86,25 @@ export class ExtractionService {
     claimToken: string,
     startedAt: Date,
     cause: unknown,
+    parsedText: string | undefined,
+    llm: LlmExtraction | undefined,
   ): Promise<ProcessResult> {
-    const error = cause instanceof Error ? cause.message : String(cause);
+    const error = describe(cause);
+    const debug: DebugContext =
+      cause instanceof ExtractionError
+        ? cause.debug
+        : llm
+          ? { model: llm.model, prompt: llm.prompt, rawResponse: llm.rawResponse }
+          : {};
     try {
       await this.prisma.$transaction(async (tx) => {
         // Status first: a run that lost its lease must not log a failure against a version
         // another run now owns.
-        if (!(await this.versions.markFailed(versionId, claimToken, error, tx))) {
+        if (!(await this.versions.markFailed(versionId, claimToken, error, parsedText, tx))) {
           throw new LeaseLostError();
         }
         await this.versions.recordAttempt(
-          { versionId, outcome: AttemptOutcome.failed, startedAt, error },
+          { versionId, outcome: AttemptOutcome.failed, startedAt, error, ...debug },
           tx,
         );
       });
@@ -91,4 +114,11 @@ export class ExtractionService {
       throw err;
     }
   }
+}
+
+function describe(cause: unknown): string {
+  // A schema mismatch's full issue list lives in the stored raw response; the version only
+  // needs a readable reason.
+  if (cause instanceof ZodError) return "The model's output did not have the expected structure.";
+  return cause instanceof Error ? cause.message : String(cause);
 }

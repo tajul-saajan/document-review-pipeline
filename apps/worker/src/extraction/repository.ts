@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { VersionStatus } from "@lomi/core";
+import { type ExtractedValue, VersionStatus } from "@lomi/core";
 import type { AttemptOutcome, DbClient, Prisma, PrismaClient } from "@lomi/db";
 
 export interface AttemptRecord {
@@ -100,10 +100,13 @@ export class ExtractionRepository {
     return count === 1;
   }
 
+  // parsedText is kept when parsing succeeded but a later step failed, so the failure can be
+  // debugged against exactly the text the LLM saw.
   async markFailed(
     versionId: string,
     claimToken: string,
     error: string,
+    parsedText?: string,
     db: DbClient = this.prisma,
   ): Promise<boolean> {
     const { count } = await db.documentVersion.updateMany({
@@ -111,11 +114,24 @@ export class ExtractionRepository {
       data: {
         status: VersionStatus.Failed,
         lastError: error,
+        parsedText,
         leaseExpiresAt: null,
         claimToken: null,
       },
     });
     return count === 1;
+  }
+
+  // No skipDuplicates: inserting values twice for one version means two runs both thought they
+  // owned it, and the transaction must fail rather than quietly keep the first set.
+  async createValues(
+    versionId: string,
+    values: ExtractedValue[],
+    db: DbClient = this.prisma,
+  ): Promise<void> {
+    await db.extractedValue.createMany({
+      data: values.map((value) => ({ versionId, ...value })),
+    });
   }
 
   async recordAttempt(

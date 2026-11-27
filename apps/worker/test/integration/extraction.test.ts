@@ -4,7 +4,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { parsePdf } from "../../src/extraction/pdf.js";
 import { ExtractionRepository } from "../../src/extraction/repository.js";
 import { ExtractionService } from "../../src/extraction/service.js";
-import { blockingParser, expireLease, getAttempts, getVersion, seedVersion } from "./helpers.js";
+import {
+  blockingParser,
+  expireLease,
+  getAttempts,
+  getVersion,
+  noFieldsExtractor,
+  seedVersion,
+} from "./helpers.js";
 
 const MAX_ATTEMPTS = 3;
 // Long enough that no renewal fires during a test unless the test asks for a short lease.
@@ -17,7 +24,10 @@ function serviceWith(
   parse: (pdf: Uint8Array) => Promise<string>,
   { leaseMs = LEASE_MS, maxAttempts = MAX_ATTEMPTS } = {},
 ) {
-  return new ExtractionService(prisma, repository, parse, { leaseMs, maxAttempts });
+  return new ExtractionService(prisma, repository, parse, noFieldsExtractor, {
+    leaseMs,
+    maxAttempts,
+  });
 }
 
 const parsesTo = (text: string) => async () => text;
