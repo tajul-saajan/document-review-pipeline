@@ -5,6 +5,9 @@ import { DocumentService, type UploadInput } from "../../src/documents/service.j
 import type { JobQueue } from "../../src/queue.js";
 
 type Row = Awaited<ReturnType<DocumentRepository["findAllWithLatestVersion"]>>[number];
+type LatestReview = Awaited<ReturnType<DocumentRepository["findLatestReviews"]>>[number];
+
+const NO_PROGRESS = { pending: 0, approved: 0, corrected: 0, carriedOver: 0, total: 0 };
 
 function row(overrides: Partial<Row> = {}): Row {
   return {
@@ -12,14 +15,15 @@ function row(overrides: Partial<Row> = {}): Row {
     type: "invoice",
     title: "Invoice",
     createdAt: new Date("2026-01-01T00:00:00Z"),
-    versions: [{ versionNo: 1, status: "queued" }],
+    versions: [{ id: "version-1", versionNo: 1, status: "queued" }],
     ...overrides,
   };
 }
 
-function serviceReturning(rows: Row[]): DocumentService {
+function serviceReturning(rows: Row[], latestReviews: LatestReview[] = []): DocumentService {
   const repository = {
     findAllWithLatestVersion: vi.fn().mockResolvedValue(rows),
+    findLatestReviews: vi.fn().mockResolvedValue(latestReviews),
   } as unknown as DocumentRepository;
   return new DocumentService(repository, { enqueue: vi.fn().mockResolvedValue(true) });
 }
@@ -31,12 +35,42 @@ describe("DocumentService.listDocuments", () => {
         id: "lease-001",
         type: "lease",
         title: "Lease",
-        versions: [{ versionNo: 4, status: "failed" }],
+        versions: [{ id: "version-4", versionNo: 4, status: "failed" }],
       }),
     ]);
 
     expect(await service.listDocuments()).toStrictEqual([
-      { id: "lease-001", type: "lease", title: "Lease", currentVersion: 4, status: "failed" },
+      {
+        id: "lease-001",
+        type: "lease",
+        title: "Lease",
+        currentVersion: 4,
+        status: "failed",
+        progress: NO_PROGRESS,
+      },
+    ]);
+  });
+
+  it("gives each document the counts of its own current version's values", async () => {
+    const service = serviceReturning(
+      [
+        row({ id: "a", versions: [{ id: "version-a", versionNo: 1, status: "extracted" }] }),
+        row({ id: "b", versions: [{ id: "version-b", versionNo: 2, status: "extracted" }] }),
+      ],
+      [
+        { versionId: "version-a", action: null, carriedFromReviewId: null },
+        { versionId: "version-a", action: "approve", carriedFromReviewId: null },
+        { versionId: "version-b", action: "correct", carriedFromReviewId: null },
+        { versionId: "version-b", action: "approve", carriedFromReviewId: "review-v1" },
+        { versionId: "version-b", action: null, carriedFromReviewId: null },
+      ],
+    );
+
+    const result = await service.listDocuments();
+
+    expect(result.map(({ id, progress }) => ({ id, progress }))).toStrictEqual([
+      { id: "a", progress: { pending: 1, approved: 1, corrected: 0, carriedOver: 0, total: 2 } },
+      { id: "b", progress: { pending: 1, approved: 0, corrected: 1, carriedOver: 1, total: 3 } },
     ]);
   });
 
@@ -86,6 +120,7 @@ describe("DocumentService.uploadDocument", () => {
       title: "Meridian invoice",
       currentVersion: 1,
       status: "queued",
+      progress: NO_PROGRESS,
     });
     expect(repository.createWithFirstVersion).toHaveBeenCalledWith(
       expect.objectContaining({ id: result.id, type: "invoice", title: "Meridian invoice" }),
@@ -165,6 +200,7 @@ describe("DocumentService.addVersion", () => {
       title: "Meridian invoice",
       currentVersion: 2,
       status: "queued",
+      progress: NO_PROGRESS,
     });
   });
 
@@ -245,6 +281,7 @@ describe("DocumentService.retryExtraction", () => {
       title: "Meridian invoice",
       currentVersion: 3,
       status: "queued",
+      progress: NO_PROGRESS,
     });
   });
 

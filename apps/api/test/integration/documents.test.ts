@@ -146,6 +146,7 @@ describe("GET /documents", () => {
         title: "Meridian invoice",
         currentVersion: 2,
         status: "extracting",
+        progress: { pending: 0, approved: 0, corrected: 0, carriedOver: 0, total: 0 },
       },
     ]);
   });

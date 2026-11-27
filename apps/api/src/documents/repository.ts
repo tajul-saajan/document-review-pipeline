@@ -1,4 +1,4 @@
-import { type DocumentType, VersionStatus } from "@lomi/core";
+import { type DocumentType, type ReviewAction, VersionStatus } from "@lomi/core";
 import type { DbClient, PrismaClient } from "@lomi/db";
 
 export interface NewDocument {
@@ -19,10 +19,32 @@ export class DocumentRepository {
         versions: {
           orderBy: { versionNo: "desc" },
           take: 1,
-          select: { versionNo: true, status: true },
+          select: { id: true, versionNo: true, status: true },
         },
       },
     });
+  }
+
+  // Every value of the given versions with only its latest review, in one query however many
+  // versions are asked for: the document list must not cost a query per document. The LATERAL
+  // subquery uses the (value_id, seq) index to pick the last-written review per value.
+  findLatestReviews(versionIds: string[], db: DbClient = this.prisma) {
+    if (versionIds.length === 0) return Promise.resolve([]);
+    return db.$queryRaw<
+      { versionId: string; action: ReviewAction | null; carriedFromReviewId: string | null }[]
+    >`
+      SELECT v.version_id AS "versionId",
+             r.action::text AS "action",
+             r.carried_from_review_id AS "carriedFromReviewId"
+      FROM extracted_values v
+      LEFT JOIN LATERAL (
+        SELECT action, carried_from_review_id
+        FROM reviews
+        WHERE value_id = v.id
+        ORDER BY seq DESC
+        LIMIT 1
+      ) r ON true
+      WHERE v.version_id = ANY(${versionIds}::uuid[])`;
   }
 
   findWithVersions(documentId: string, db: DbClient = this.prisma) {

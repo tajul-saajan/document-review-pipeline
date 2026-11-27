@@ -121,6 +121,8 @@ describe("POST /documents — accepted upload", () => {
       title: "Meridian invoice",
       currentVersion: 1,
       status: "queued",
+      // The new version has no values yet.
+      progress: { pending: 0, approved: 0, corrected: 0, carriedOver: 0, total: 0 },
     });
     expect(res.headers.location).toBe(`/documents/${res.body.id}`);
   });

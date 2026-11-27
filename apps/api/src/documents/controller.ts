@@ -45,6 +45,7 @@ export class DocumentController {
     const router = Router();
     router.get("/", (req, res) => this.list(req, res));
     router.get("/:id", (req, res) => this.detail(req, res));
+    router.get("/:id/progress", (req, res) => this.progress(req, res));
     router.post("/", this.upload.single("file"), (req, res) => this.create(req, res));
     router.post("/:id/versions", this.upload.single("file"), (req, res) =>
       this.addVersion(req, res),
@@ -60,6 +61,11 @@ export class DocumentController {
   async detail(req: Request, res: Response): Promise<void> {
     const { id, version } = detailRequest.parse({ id: req.params.id, version: req.query.version });
     res.json(await this.documents.getDocument(id, version));
+  }
+
+  async progress(req: Request, res: Response): Promise<void> {
+    const { id } = documentIdParam.parse({ id: req.params.id });
+    res.json(await this.documents.getProgress(id));
   }
 
   // 202: the request only re-queues the work; extraction happens asynchronously.

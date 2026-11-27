@@ -154,6 +154,8 @@ describe("POST /documents/:id/retry — failed current version", () => {
       title: "Meridian invoice",
       currentVersion: 1,
       status: "queued",
+      // A failed version has no values, so the re-queued one has nothing to count yet.
+      progress: { pending: 0, approved: 0, corrected: 0, carriedOver: 0, total: 0 },
     });
   });
 

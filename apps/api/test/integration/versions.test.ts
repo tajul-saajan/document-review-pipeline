@@ -128,6 +128,8 @@ describe("POST /documents/:id/versions — accepted", () => {
       title: "Meridian invoice",
       currentVersion: 2,
       status: "queued",
+      // Counts are for the new version, which has no values yet.
+      progress: { pending: 0, approved: 0, corrected: 0, carriedOver: 0, total: 0 },
     });
   });
 

@@ -1,6 +1,15 @@
 import { randomUUID } from "node:crypto";
-import type { DocumentDetailDto, DocumentSummaryDto } from "@lomi/contracts";
-import { type DocumentType, FIELDS, isDocumentType, VersionStatus } from "@lomi/core";
+import type { DocumentDetailDto, DocumentSummaryDto, ProgressDto } from "@lomi/contracts";
+import {
+  countProgress,
+  type DocumentType,
+  FIELDS,
+  isDocumentType,
+  type ProgressCounts,
+  type ReviewState,
+  reviewState,
+  VersionStatus,
+} from "@lomi/core";
 import { HttpError } from "../errors.js";
 import type { JobQueue } from "../queue.js";
 import { toPreviousDto, toValueDto } from "./mappers.js";
@@ -20,6 +29,8 @@ export class DocumentService {
 
   async listDocuments(): Promise<DocumentSummaryDto[]> {
     const documents = await this.documents.findAllWithLatestVersion();
+    const currentIds = documents.flatMap(({ versions: [latest] }) => (latest ? [latest.id] : []));
+    const progress = await this.progressFor(currentIds);
 
     return documents.flatMap(({ id, type, title, versions: [latest] }) => {
       // Every write path validates the type and creates version 1 with the document, so a
@@ -29,8 +40,44 @@ export class DocumentService {
         console.warn(`skipping document ${id}: ${latest ? `unknown type ${type}` : "no versions"}`);
         return [];
       }
-      return [{ id, type, title, currentVersion: latest.versionNo, status: latest.status }];
+      return [
+        {
+          id,
+          type,
+          title,
+          currentVersion: latest.versionNo,
+          status: latest.status,
+          progress: progress.get(latest.id) ?? countProgress([]),
+        },
+      ];
     });
+  }
+
+  // Progress of the current version only: earlier versions are history, not open work.
+  async getProgress(documentId: string): Promise<ProgressDto> {
+    const document = await this.documents.findWithVersions(documentId);
+    if (!document) throw new HttpError(404, "NOT_FOUND", "Document not found.");
+    const current = document.versions.at(-1);
+    if (!current) throw new Error(`document ${document.id} has no versions`);
+
+    const progress = await this.progressFor([current.id]);
+    return {
+      versionNo: current.versionNo,
+      status: current.status,
+      ...(progress.get(current.id) ?? countProgress([])),
+    };
+  }
+
+  // Counting goes through core's reviewState/countProgress, the same rule the detail page uses
+  // per value, so the numbers can't disagree with what a reviewer sees.
+  private async progressFor(versionIds: string[]): Promise<Map<string, ProgressCounts>> {
+    const rows = await this.documents.findLatestReviews(versionIds);
+    const states = new Map<string, ReviewState[]>();
+    for (const { versionId, action, carriedFromReviewId } of rows) {
+      const state = reviewState(action ? { action, carriedFromReviewId } : null);
+      states.set(versionId, [...(states.get(versionId) ?? []), state]);
+    }
+    return new Map(versionIds.map((id) => [id, countProgress(states.get(id) ?? [])]));
   }
 
   // Shows the current version unless another is requested, so earlier versions and their
@@ -99,7 +146,14 @@ export class DocumentService {
     const id = `doc-${randomUUID()}`;
     const version = await this.documents.createWithFirstVersion({ id, type, title, pdf });
     await this.queue.enqueue(version.id);
-    return { id, type, title, currentVersion: version.versionNo, status: version.status };
+    return {
+      id,
+      type,
+      title,
+      currentVersion: version.versionNo,
+      status: version.status,
+      progress: countProgress([]),
+    };
   }
 
   // Only the current version, and only when it failed: an older failed version has been replaced,
@@ -128,6 +182,8 @@ export class DocumentService {
       title: document.title,
       currentVersion: versionNo,
       status: VersionStatus.Queued,
+      // A failed version has no values, so there is nothing to count yet.
+      progress: countProgress([]),
     };
   }
 
@@ -148,6 +204,8 @@ export class DocumentService {
       title: document.title,
       currentVersion: version.versionNo,
       status: version.status,
+      // The new version has just been queued, so none of its values exist yet.
+      progress: countProgress([]),
     };
   }
 }
