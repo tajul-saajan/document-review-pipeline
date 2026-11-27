@@ -13,7 +13,7 @@ export class ExtractionQueue implements JobQueue {
   private readonly queue: Queue<ExtractionJob>;
 
   constructor(
-    connection: Redis,
+    private readonly connection: Redis,
     private readonly timeoutMs = 2_000,
   ) {
     this.queue = new Queue<ExtractionJob>(EXTRACTION_QUEUE, { connection });
@@ -22,6 +22,16 @@ export class ExtractionQueue implements JobQueue {
   }
 
   async enqueue(versionId: string): Promise<boolean> {
+    // BullMQ waits for the connection to become ready before sending, so with Redis down since
+    // startup every add would sit out the full timeout. Skip straight to the reconciler path;
+    // once ioredis reconnects the status is "ready" again and the fast path resumes.
+    if (this.connection.status !== "ready") {
+      console.warn(
+        `enqueue skipped for version ${versionId} (redis ${this.connection.status}), reconciler will pick it up`,
+      );
+      return false;
+    }
+
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(
