@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type ExtractedValue, VersionStatus } from "@lomi/core";
+import { type CarriableReview, type ExtractedValue, VersionStatus } from "@lomi/core";
 import type { AttemptOutcome, DbClient, Prisma, PrismaClient } from "@lomi/db";
 
 export interface AttemptRecord {
@@ -75,7 +75,71 @@ export class ExtractionRepository {
   findForExtraction(versionId: string, db: DbClient = this.prisma) {
     return db.documentVersion.findUniqueOrThrow({
       where: { id: versionId },
-      select: { pdf: true, document: { select: { type: true } } },
+      select: {
+        pdf: true,
+        documentId: true,
+        versionNo: true,
+        document: { select: { type: true } },
+      },
+    });
+  }
+
+  // Values of the latest earlier *extracted* version (superseded and failed ones have nothing
+  // reviewed to carry), each with only its latest review. Reviews on that version are frozen once
+  // a newer version exists (the API refuses them), so reading them here is stable.
+  async findCarryOverSource(
+    documentId: string,
+    beforeVersionNo: number,
+    db: DbClient = this.prisma,
+  ) {
+    const previous = await db.documentVersion.findFirst({
+      where: {
+        documentId,
+        versionNo: { lt: beforeVersionNo },
+        status: VersionStatus.Extracted,
+      },
+      orderBy: { versionNo: "desc" },
+      select: {
+        values: {
+          select: {
+            field: true,
+            value: true,
+            currency: true,
+            evidence: true,
+            reviews: {
+              orderBy: { seq: "desc" },
+              take: 1,
+              select: {
+                id: true,
+                action: true,
+                correctedValue: true,
+                correctedCurrency: true,
+                note: true,
+              },
+            },
+          },
+        },
+      },
+    });
+    return previous?.values ?? [];
+  }
+
+  async createCarriedReviews(
+    reviews: { valueId: string; review: CarriableReview }[],
+    db: DbClient = this.prisma,
+  ): Promise<void> {
+    if (reviews.length === 0) return;
+    await db.review.createMany({
+      data: reviews.map(
+        ({ valueId, review: { id, action, correctedValue, correctedCurrency, note } }) => ({
+          valueId,
+          action,
+          correctedValue,
+          correctedCurrency,
+          note,
+          carriedFromReviewId: id,
+        }),
+      ),
     });
   }
 
@@ -124,9 +188,11 @@ export class ExtractionRepository {
 
   // No skipDuplicates: inserting values twice for one version means two runs both thought they
   // owned it, and the transaction must fail rather than quietly keep the first set.
+  // Ids are chosen by the caller so carried reviews can reference the new values in the same
+  // transaction (createMany doesn't return them).
   async createValues(
     versionId: string,
-    values: ExtractedValue[],
+    values: (ExtractedValue & { id: string })[],
     db: DbClient = this.prisma,
   ): Promise<void> {
     await db.extractedValue.createMany({

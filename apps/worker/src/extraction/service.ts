@@ -1,4 +1,5 @@
-import { isDocumentType, toExtractedValues } from "@lomi/core";
+import { randomUUID } from "node:crypto";
+import { decideCarryOver, isDocumentType, toExtractedValues } from "@lomi/core";
 import { AttemptOutcome, type PrismaClient } from "@lomi/db";
 import { ZodError } from "zod";
 import { type DebugContext, type Extractor, ExtractionError, type LlmExtraction } from "./llm.js";
@@ -34,16 +35,22 @@ export class ExtractionService {
     let parsedText: string | undefined;
     let llm: LlmExtraction | undefined;
     try {
-      const { pdf, document } = await this.versions.findForExtraction(versionId);
+      const { pdf, document, documentId, versionNo } =
+        await this.versions.findForExtraction(versionId);
       if (!isDocumentType(document.type)) {
         throw new Error(`Unknown document type "${document.type}".`);
       }
       parsedText = await this.parsePdf(pdf);
       llm = await this.extractor.extract(document.type, parsedText);
-      const values = toExtractedValues(document.type, parsedText, llm.output);
+      const values = toExtractedValues(document.type, parsedText, llm.output).map((value) => ({
+        id: randomUUID(),
+        ...value,
+      }));
 
       const { model, prompt, rawResponse } = llm;
       const text = parsedText;
+      // Values and carried reviews commit with the status change, inside the same claim-token
+      // fence: a run that lost its claim or was superseded writes neither.
       await this.prisma.$transaction(async (tx) => {
         if (!(await this.versions.markExtracted(versionId, claimToken, text, tx))) {
           throw new LeaseLostError();
@@ -53,6 +60,18 @@ export class ExtractionService {
           tx,
         );
         await this.versions.createValues(versionId, values, tx);
+
+        const previous = await this.versions.findCarryOverSource(documentId, versionNo, tx);
+        const carried = values.flatMap((value) => {
+          const source = previous.find((p) => p.field === value.field);
+          const review = decideCarryOver(
+            source && { ...source, review: source.reviews[0] ?? null },
+            value,
+            text,
+          );
+          return review ? [{ valueId: value.id, review }] : [];
+        });
+        await this.versions.createCarriedReviews(carried, tx);
       });
       return "extracted";
     } catch (err) {

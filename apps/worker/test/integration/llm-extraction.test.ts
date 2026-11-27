@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { FIELDS } from "@lomi/core";
 import type { PrismaClient } from "@lomi/db";
 import { createTestPrisma, fixturePdf, resetDatabase } from "@lomi/testing";
@@ -405,7 +406,10 @@ describe("extracting the same version twice", () => {
 describe("ExtractionRepository.createValues", () => {
   it("rejects a second set of values for the same version rather than merging them", async () => {
     const versionId = await seedVersion(prisma, { pdfFile: "invoice-001.pdf" });
-    const value = {
+    // Each run generates its own value ids, so the second set differs in id: what must reject it
+    // is the one-value-per-field-per-version rule, not a primary key clash.
+    const value = () => ({
+      id: randomUUID(),
       field: "invoice_number",
       fieldType: "string" as const,
       value: null,
@@ -416,10 +420,12 @@ describe("ExtractionRepository.createValues", () => {
       evidenceEnd: null,
       gapReason: "not_found" as const,
       gapDetail: "Not found in the document.",
-    };
-    await repository.createValues(versionId, [value]);
+    });
+    const first = value();
+    await repository.createValues(versionId, [first]);
 
-    await expect(repository.createValues(versionId, [value])).rejects.toThrow();
-    expect(await getValues(prisma, versionId)).toHaveLength(1);
+    await expect(repository.createValues(versionId, [value()])).rejects.toThrow();
+    const values = await getValues(prisma, versionId);
+    expect(values.map(({ id }) => id)).toEqual([first.id]);
   });
 });

@@ -28,13 +28,20 @@ function setup({
   const repository = {
     claim: vi.fn().mockResolvedValue(claim),
     renewLease: vi.fn().mockResolvedValue(true),
-    findForExtraction: vi
-      .fn()
-      .mockResolvedValue({ pdf: new Uint8Array([1]), document: { type: documentType } }),
+    findForExtraction: vi.fn().mockResolvedValue({
+      pdf: new Uint8Array([1]),
+      documentId: "doc-1",
+      versionNo: 1,
+      document: { type: documentType },
+    }),
     markExtracted: vi.fn().mockResolvedValue(markExtracted),
     markFailed: vi.fn().mockResolvedValue(markFailed),
     recordAttempt: vi.fn().mockResolvedValue(undefined),
     createValues: vi.fn().mockResolvedValue(undefined),
+    // Version 1: no earlier version to carry reviews from. Carry-over decisions are covered by
+    // core's decideCarryOver tests and against a real database in test/integration/carry-over.
+    findCarryOverSource: vi.fn().mockResolvedValue([]),
+    createCarriedReviews: vi.fn().mockResolvedValue(undefined),
   };
   const extractor = { extract: vi.fn(extract) };
   // A transaction runner, not a Prisma mock: it hands the callback a client and propagates

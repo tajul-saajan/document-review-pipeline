@@ -50,6 +50,20 @@ export function invoiceAnswers(): Answer[] {
   ];
 }
 
+// Correct answers for fixtures/documents/invoice-001.v2.pdf: due_date and total_amount changed,
+// the other three are printed exactly as in v1 (on lines that moved).
+export function invoiceV2Answers(): Answer[] {
+  return withAnswer(
+    withAnswer(invoiceAnswers(), "due_date", {
+      value: "2025-11-13",
+      source_text: "2025-11-13",
+      evidence: "Due Date: 2025-11-13",
+    }),
+    "total_amount",
+    { value: "6126.45", source_text: "$6,126.45", evidence: "Total Due: $6,126.45" },
+  );
+}
+
 // Correct answers for lease-excerpt-001.pdf. The rent and term quotes cross a line break in
 // the parsed text, quoted here with a single space as an LLM would.
 export function leaseAnswers(): Answer[] {
@@ -187,6 +201,24 @@ export async function seedVersion(prisma: PrismaClient, seed: VersionSeed = {}):
       leaseExpiresAt: seed.leaseExpiresAt,
       claimToken: seed.claimToken,
       parsedText: seed.parsedText,
+    },
+  });
+  return id;
+}
+
+// A later version of an existing document, as an upload through the API would add it.
+export async function seedNextVersion(
+  prisma: PrismaClient,
+  documentId: string,
+  versionNo: number,
+  seed: Pick<VersionSeed, "status" | "pdfFile"> = {},
+): Promise<string> {
+  const { id } = await prisma.documentVersion.create({
+    data: {
+      documentId,
+      versionNo,
+      pdf: fixturePdf(seed.pdfFile),
+      status: seed.status,
     },
   });
   return id;
