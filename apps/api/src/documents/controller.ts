@@ -22,6 +22,11 @@ const uploadRequest = z.object({
 
 const versionRequest = z.object({ id: z.string().min(1), file: pdfFile });
 
+const detailRequest = z.object({
+  id: z.string().min(1),
+  version: z.coerce.number().int().positive().optional(),
+});
+
 export class DocumentController {
   private readonly upload: multer.Multer;
 
@@ -37,6 +42,7 @@ export class DocumentController {
   routes(): Router {
     const router = Router();
     router.get("/", (req, res) => this.list(req, res));
+    router.get("/:id", (req, res) => this.detail(req, res));
     router.post("/", this.upload.single("file"), (req, res) => this.create(req, res));
     router.post("/:id/versions", this.upload.single("file"), (req, res) =>
       this.addVersion(req, res),
@@ -46,6 +52,11 @@ export class DocumentController {
 
   async list(_req: Request, res: Response): Promise<void> {
     res.json(await this.documents.listDocuments());
+  }
+
+  async detail(req: Request, res: Response): Promise<void> {
+    const { id, version } = detailRequest.parse({ id: req.params.id, version: req.query.version });
+    res.json(await this.documents.getDocument(id, version));
   }
 
   async create(req: Request, res: Response): Promise<void> {

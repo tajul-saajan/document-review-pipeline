@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { DocumentSummaryDto } from "@lomi/contracts";
-import { type DocumentType, isDocumentType } from "@lomi/core";
+import type { DocumentDetailDto, DocumentSummaryDto } from "@lomi/contracts";
+import { type DocumentType, FIELDS, isDocumentType, VersionStatus } from "@lomi/core";
 import { HttpError } from "../errors.js";
 import type { JobQueue } from "../queue.js";
+import { toPreviousDto, toValueDto } from "./mappers.js";
 import type { DocumentRepository } from "./repository.js";
 
 export interface UploadInput {
@@ -30,6 +31,66 @@ export class DocumentService {
       }
       return [{ id, type, title, currentVersion: latest.versionNo, status: latest.status }];
     });
+  }
+
+  // Shows the current version unless another is requested, so earlier versions and their
+  // reviews stay viewable. Each value is paired with the same field from the latest earlier
+  // *extracted* version (superseded and failed ones have nothing to compare against).
+  async getDocument(documentId: string, versionNo?: number): Promise<DocumentDetailDto> {
+    const document = await this.documents.findWithVersions(documentId);
+    if (!document) throw new HttpError(404, "NOT_FOUND", "Document not found.");
+    const { id, type, title, versions } = document;
+    if (!isDocumentType(type)) throw new Error(`document ${id} has unknown type ${type}`);
+
+    const current = versions.at(-1);
+    if (!current) throw new Error(`document ${id} has no versions`);
+    const shown =
+      versionNo === undefined ? current : versions.find((v) => v.versionNo === versionNo);
+    if (!shown) throw new HttpError(404, "VERSION_NOT_FOUND", "Version not found.");
+
+    const previous = versions
+      .filter((v) => v.versionNo < shown.versionNo && v.status === VersionStatus.Extracted)
+      .at(-1);
+
+    const [rows, previousRows, text] = await Promise.all([
+      this.documents.findValuesWithLatestReview(shown.id),
+      previous ? this.documents.findValuesWithLatestReview(previous.id) : Promise.resolve([]),
+      this.documents.findParsedText(shown.id),
+    ]);
+
+    // Field order follows the document type's definition, not insertion or alphabetical order.
+    const order = FIELDS[type].map(({ field }) => field);
+    rows.sort((a, b) => order.indexOf(a.field) - order.indexOf(b.field));
+
+    return {
+      id,
+      type,
+      title,
+      currentVersion: current.versionNo,
+      version: {
+        versionNo: shown.versionNo,
+        status: shown.status,
+        lastError: shown.lastError,
+        createdAt: shown.createdAt.toISOString(),
+        text,
+      },
+      versions: versions.map(({ versionNo, status, createdAt }) => ({
+        versionNo,
+        status,
+        createdAt: createdAt.toISOString(),
+      })),
+      values: rows.map((row) =>
+        toValueDto(
+          row,
+          previous
+            ? toPreviousDto(
+                previous.versionNo,
+                previousRows.find((p) => p.field === row.field),
+              )
+            : null,
+        ),
+      ),
+    };
   }
 
   // Postgres first, queue second: once the version row is committed the upload has succeeded,

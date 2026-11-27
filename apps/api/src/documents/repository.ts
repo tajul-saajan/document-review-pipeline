@@ -25,6 +25,37 @@ export class DocumentRepository {
     });
   }
 
+  findWithVersions(documentId: string, db: DbClient = this.prisma) {
+    return db.document.findUnique({
+      where: { id: documentId },
+      select: {
+        id: true,
+        type: true,
+        title: true,
+        versions: {
+          orderBy: { versionNo: "asc" },
+          select: { id: true, versionNo: true, status: true, lastError: true, createdAt: true },
+        },
+      },
+    });
+  }
+
+  async findParsedText(versionId: string, db: DbClient = this.prisma): Promise<string | null> {
+    const version = await db.documentVersion.findUnique({
+      where: { id: versionId },
+      select: { parsedText: true },
+    });
+    return version?.parsedText ?? null;
+  }
+
+  // Each value with only its latest review: reviews are append-only and the newest is in force.
+  findValuesWithLatestReview(versionId: string, db: DbClient = this.prisma) {
+    return db.extractedValue.findMany({
+      where: { versionId },
+      include: { reviews: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1 } },
+    });
+  }
+
   // A nested create is a single atomic statement: a document never exists without version 1.
   async createWithFirstVersion({ id, type, title, pdf }: NewDocument, db: DbClient = this.prisma) {
     const {
