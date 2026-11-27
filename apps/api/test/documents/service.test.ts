@@ -215,3 +215,100 @@ describe("DocumentService.addVersion", () => {
     });
   });
 });
+
+type RetryResult = Awaited<ReturnType<DocumentRepository["retryCurrentVersion"]>>;
+
+const retried: RetryResult = {
+  outcome: "retried",
+  document: { id: "doc-1", type: "invoice", title: "Meridian invoice" },
+  versionId: "version-3",
+  versionNo: 3,
+};
+
+function retryService(
+  retryCurrentVersion: () => Promise<RetryResult>,
+  enqueue: JobQueue["enqueue"] = vi.fn().mockResolvedValue(true),
+) {
+  const repository = { retryCurrentVersion: vi.fn(retryCurrentVersion) };
+  const queue = { enqueue: vi.fn(enqueue) };
+  const service = new DocumentService(repository as unknown as DocumentRepository, queue);
+  return { service, queue };
+}
+
+describe("DocumentService.retryExtraction", () => {
+  it("returns the document's summary at the retried version, queued", async () => {
+    const { service } = retryService(async () => retried);
+
+    expect(await service.retryExtraction("doc-1")).toStrictEqual({
+      id: "doc-1",
+      type: "invoice",
+      title: "Meridian invoice",
+      currentVersion: 3,
+      status: "queued",
+    });
+  });
+
+  it("enqueues the retried version only after it has been re-queued in the database", async () => {
+    let commit!: (result: RetryResult) => void;
+    const { service, queue } = retryService(
+      () => new Promise<RetryResult>((resolve) => (commit = resolve)),
+    );
+
+    const pending = service.retryExtraction("doc-1");
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(queue.enqueue).not.toHaveBeenCalled();
+
+    commit(retried);
+    await pending;
+    expect(queue.enqueue).toHaveBeenCalledExactlyOnceWith("version-3");
+  });
+
+  it("throws a 404 NOT_FOUND HttpError for an unknown document and enqueues nothing", async () => {
+    const { service, queue } = retryService(async () => ({ outcome: "not_found" }));
+
+    const error = await service.retryExtraction("doc-missing").catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(HttpError);
+    expect(error).toMatchObject({ status: 404, code: "NOT_FOUND" });
+    expect(queue.enqueue).not.toHaveBeenCalled();
+  });
+
+  it.each(["queued", "extracting", "extracted", "superseded"] as const)(
+    "throws a 409 NOT_RETRYABLE naming the current status (%s) and enqueues nothing",
+    async (status) => {
+      const { service, queue } = retryService(async () => ({ outcome: "not_retryable", status }));
+
+      const error = await service.retryExtraction("doc-1").catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(HttpError);
+      expect(error).toMatchObject({
+        status: 409,
+        code: "NOT_RETRYABLE",
+        message: expect.stringContaining(status),
+      });
+      expect(queue.enqueue).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not enqueue anything when re-queueing in the database fails", async () => {
+    const dbError = new Error("connection lost");
+    const { service, queue } = retryService(async () => {
+      throw dbError;
+    });
+
+    await expect(service.retryExtraction("doc-1")).rejects.toBe(dbError);
+    expect(queue.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("still succeeds when the enqueue reports failure, leaving the version queued", async () => {
+    const { service } = retryService(
+      async () => retried,
+      async () => false,
+    );
+
+    expect(await service.retryExtraction("doc-1")).toMatchObject({
+      currentVersion: 3,
+      status: "queued",
+    });
+  });
+});
