@@ -15,6 +15,7 @@ enum VersionStatus {
   extracting
   extracted
   failed
+  superseded
 }
 
 enum ReviewAction {
