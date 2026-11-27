@@ -1,3 +1,4 @@
+export * from "./currency.js";
 export * from "./evidence.js";
 export * from "./extraction.js";
 export * from "./fields.js";
