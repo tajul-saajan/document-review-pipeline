@@ -23,8 +23,9 @@ export interface PreviousValue {
 // document word for word AND the new extraction reads the same value from it. Checking the old
 // quote against the new text (not comparing positions or the new quote) keeps this robust to
 // the document shifting around it and to the LLM quoting a slightly different span this time.
-// Gaps never carry: there is no verified passage to compare. Errs towards pending: a needless
-// re-review costs a click, a wrongly carried review is a silent error.
+// Gaps never carry, including a gap the reviewer confirmed absent: there is no verified passage to
+// compare, and the model missing a field twice doesn't show it's still absent. Errs towards
+// pending: a needless re-review costs a click, a wrongly carried review is a silent error.
 export function decideCarryOver(
   previous: PreviousValue | undefined,
   next: ExtractedValue,

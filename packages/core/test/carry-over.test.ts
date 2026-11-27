@@ -86,10 +86,12 @@ describe("decideCarryOver", () => {
     expect(decideCarryOver(previous(), next(gap), invoiceV2)).toBeNull();
   });
 
-  it("does not carry when both versions are reviewed-then-gap and gap", () => {
-    const reviewedGap = previous({ value: null, evidence: null });
+  // Decided: a gap confirmed absent comes back for review. Both sides being gaps with the same
+  // reason only says the model failed the same way twice, not that the field is still absent.
+  it("does not carry a gap confirmed absent, even when the new version is a gap for the same reason", () => {
+    const confirmedAbsent = previous({ value: null, evidence: null, review: approval });
 
-    expect(decideCarryOver(reviewedGap, next(gap), invoiceV2)).toBeNull();
+    expect(decideCarryOver(confirmedAbsent, next(gap), invoiceV2)).toBeNull();
   });
 
   it("does not carry when the new value differs (invoice v2's due date)", () => {

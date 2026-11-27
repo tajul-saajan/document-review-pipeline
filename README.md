@@ -32,6 +32,7 @@ worker recreated (`docker compose up -d worker` — a plain `restart` keeps the 
 4. v2 shows **exactly two values to review** — `due_date` and `total_amount`, each with "Changed —
    was … in v1 (approved)". The other three are **Carried over**. v1 stays viewable, read-only.
 5. The **market report**'s `median_household_income` is a **gap with a reason**, not a guess.
+   **Confirm not in document** settles it; **Enter value** fills it in if the reviewer finds it.
 
 ### Try the failure modes
 
@@ -214,6 +215,9 @@ identity and a conflict check on concurrent reviews; a defence against wrong-fie
 
 - **Wrong-field attribution**: a correctly quoted number attached to the wrong field (2-bedroom
   rent as 1-bedroom) passes the mechanical checks; the prompt and the reviewer are the defence.
-- **Filled-in gaps don't carry over**: there's no verified passage to compare.
+- **Reviewed gaps don't carry over**, whether filled in or confirmed not in the document: there's
+  no verified passage to compare, and the model missing a field twice doesn't prove it's still
+  absent. They come back for review on the next version, with the earlier decision shown beside
+  them.
 - **Strict number and date reading**: `1,200` and `1.200` both read as 1200; Indian grouping and
   numeric dates like `03/01/2025` (day/month ambiguous) become gaps for the reviewer.
