@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { APIError } from "@anthropic-ai/sdk";
 import { buildExtractionPrompt, type DocumentType, extractionOutputSchema } from "@lomi/core";
 import type { Prisma } from "@lomi/db";
 import { z } from "zod";
@@ -31,6 +32,10 @@ export class ExtractionError extends Error {
 export interface ClaudeOptions {
   model: string;
   effort: "low" | "medium" | "high" | "xhigh" | "max";
+  // Server-side refusal fallback: on by default, as the API docs recommend for Opus (its safety
+  // classifiers can decline benign requests). "off" is an escape hatch for an account or
+  // platform that rejects the beta.
+  fallbacks: "default" | "off";
 }
 
 // Only the call we make, so tests can stub it without a network.
@@ -45,7 +50,7 @@ export class ClaudeExtractor implements Extractor {
   async extract(type: DocumentType, documentText: string): Promise<LlmExtraction> {
     const { system, user } = buildExtractionPrompt(type, documentText);
     const prompt = `SYSTEM:\n${system}\n\nUSER:\n${user}`;
-    const { model, effort } = this.options;
+    const { model, effort, fallbacks } = this.options;
     const { $schema: _, ...schema } = z.toJSONSchema(extractionOutputSchema(type));
 
     const response = await this.messages
@@ -57,14 +62,24 @@ export class ClaudeExtractor implements Extractor {
         output_config: { effort, format: { type: "json_schema", schema } },
         // If the model declines, the API retries on a fallback model inside the same call
         // instead of the extraction failing outright.
-        betas: ["server-side-fallback-2026-07-01"],
-        fallbacks: "default",
+        ...(fallbacks === "default" && {
+          betas: ["server-side-fallback-2026-07-01"],
+          fallbacks: "default" as const,
+        }),
       })
       .catch((err: unknown) => {
         // API errors (auth, billing, rate limit after SDK retries, timeouts) still record
-        // what was sent, so every attempt keeps its prompt.
-        const message = err instanceof Error ? err.message : String(err);
-        throw new ExtractionError(`LLM request failed: ${message}`, { model, prompt });
+        // what was sent, so every attempt keeps its prompt; the API's error body is kept as
+        // the raw response.
+        throw new ExtractionError(describeRequestError(err, model), {
+          model,
+          prompt,
+          ...(err instanceof APIError && {
+            rawResponse: JSON.parse(
+              JSON.stringify({ status: err.status, requestId: err.requestID, error: err.error }),
+            ) as Prisma.InputJsonValue,
+          }),
+        });
       });
 
     const rawResponse = JSON.parse(JSON.stringify(response)) as Prisma.InputJsonValue;
@@ -88,6 +103,34 @@ export class ClaudeExtractor implements Extractor {
       throw new ExtractionError("The model's output was not valid JSON.", debug);
     }
     return { model: response.model, prompt, rawResponse, output };
+  }
+}
+
+// The failure reason shown on the document. The SDK's own message embeds the whole JSON error
+// body; this keeps the API's sentence and says what to change for the errors a new key hits
+// first. The request id stays so the call can be traced with Anthropic.
+export function describeRequestError(err: unknown, model: string): string {
+  if (!(err instanceof APIError) || !err.status) {
+    const message = err instanceof Error ? err.message : String(err);
+    return `LLM request failed: ${message}`;
+  }
+  const detail = (err.apiMessage ?? err.message).replace(/\.$/, "");
+  const ref = err.requestID ? ` (request ${err.requestID})` : "";
+  switch (err.status) {
+    case 401:
+      return `Anthropic rejected the API key: ${detail}. Check ANTHROPIC_API_KEY.${ref}`;
+    case 403:
+      return `The API key isn't allowed to make this request: ${detail}.${ref}`;
+    case 404:
+      return `Model ${model} isn't available to this API key: ${detail}. Set LLM_MODEL to a model it can use.${ref}`;
+    case 400: {
+      const hint = /fallback|beta/i.test(detail)
+        ? " If the key can't use the refusal-fallback beta, set LLM_FALLBACKS=off."
+        : "";
+      return `Anthropic rejected the request: ${detail}.${hint}${ref}`;
+    }
+    default:
+      return `Anthropic API error ${err.status}: ${detail}.${ref}`;
   }
 }
 

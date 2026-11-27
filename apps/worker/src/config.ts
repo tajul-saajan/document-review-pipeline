@@ -18,6 +18,8 @@ const envSchema = z.object({
   LLM_MODEL: z.string().min(1).default("claude-opus-5-5"),
   LLM_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).default("medium"),
   LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
+  // Server-side refusal fallback (beta). On by default; "off" if the key's platform rejects it.
+  LLM_FALLBACKS: z.enum(["default", "off"]).default("default"),
 });
 
 export type Config = z.infer<typeof envSchema>;

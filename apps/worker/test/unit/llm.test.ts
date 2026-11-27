@@ -1,7 +1,9 @@
+import { APIError, APIConnectionError } from "@anthropic-ai/sdk";
 import { type DocumentType, FIELDS } from "@lomi/core";
 import { describe, expect, it, vi } from "vitest";
 import {
   ClaudeExtractor,
+  type ClaudeOptions,
   ExtractionError,
   type MessagesClient,
   MissingKeyExtractor,
@@ -31,12 +33,31 @@ function extractorReturning(response: unknown) {
   return extractorWith(create);
 }
 
-function extractorWith(create: ReturnType<typeof vi.fn>) {
+function extractorWith(
+  create: ReturnType<typeof vi.fn>,
+  { fallbacks = "default" }: { fallbacks?: ClaudeOptions["fallbacks"] } = {},
+) {
   const extractor = new ClaudeExtractor({ create } as unknown as MessagesClient, {
     model: MODEL,
     effort: "medium",
+    fallbacks,
   });
   return { extractor, create };
+}
+
+// An error exactly as the SDK raises it for an HTTP error response.
+function apiError(status: number, type: string, message: string) {
+  return APIError.generate(
+    status,
+    { type: "error", error: { type, message }, request_id: "req_test123" },
+    undefined,
+    new Headers({ "request-id": "req_test123" }),
+  );
+}
+
+async function failureFor(err: unknown): Promise<ExtractionError> {
+  const { extractor } = extractorWith(vi.fn().mockRejectedValue(err));
+  return extractionError(extractor.extract("invoice", DOCUMENT));
 }
 
 async function extractionError(promise: Promise<unknown>): Promise<ExtractionError> {
@@ -153,6 +174,91 @@ describe("ClaudeExtractor", () => {
     expect(error.debug.model).toBe(MODEL);
     expect(error.debug.prompt).toContain(DOCUMENT);
     expect(error.debug.rawResponse).toBeUndefined();
+  });
+
+  it("asks for the server-side refusal fallback by default", async () => {
+    const { extractor, create } = extractorReturning(message());
+
+    await extractor.extract("invoice", DOCUMENT);
+
+    expect(create.mock.calls[0]![0]).toMatchObject({
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+    });
+  });
+
+  it("sends neither the fallback beta nor the parameter when LLM_FALLBACKS is off", async () => {
+    const { extractor, create } = extractorWith(vi.fn().mockResolvedValue(message()), {
+      fallbacks: "off",
+    });
+
+    await extractor.extract("invoice", DOCUMENT);
+
+    const request = create.mock.calls[0]![0];
+    expect(request).not.toHaveProperty("betas");
+    expect(request).not.toHaveProperty("fallbacks");
+  });
+});
+
+// What the document shows as its failure reason when the key or account is the problem: the
+// API's own sentence plus what to change, not the SDK's JSON dump.
+describe("failure reasons for API errors", () => {
+  it("says the key was rejected on a 401", async () => {
+    const error = await failureFor(apiError(401, "authentication_error", "invalid x-api-key"));
+
+    expect(error.message).toBe(
+      "Anthropic rejected the API key: invalid x-api-key. Check ANTHROPIC_API_KEY. (request req_test123)",
+    );
+  });
+
+  it("names the model and LLM_MODEL when the model isn't available (404)", async () => {
+    const error = await failureFor(apiError(404, "not_found_error", `model: ${MODEL}`));
+
+    expect(error.message).toContain(`Model ${MODEL} isn't available to this API key`);
+    expect(error.message).toContain("Set LLM_MODEL");
+  });
+
+  it("keeps the API's sentence for a rejected request, e.g. no credit (400)", async () => {
+    const error = await failureFor(
+      apiError(
+        400,
+        "invalid_request_error",
+        "Your credit balance is too low to access the Anthropic API.",
+      ),
+    );
+
+    expect(error.message).toBe(
+      "Anthropic rejected the request: Your credit balance is too low to access the Anthropic API. (request req_test123)",
+    );
+    expect(error.message).not.toContain("LLM_FALLBACKS");
+  });
+
+  it("points at LLM_FALLBACKS when the rejection is about the fallback beta", async () => {
+    const error = await failureFor(
+      apiError(400, "invalid_request_error", "fallbacks: Extra inputs are not permitted"),
+    );
+
+    expect(error.message).toContain("set LLM_FALLBACKS=off");
+  });
+
+  it("keeps the API's error body as the attempt's raw response", async () => {
+    const error = await failureFor(apiError(401, "authentication_error", "invalid x-api-key"));
+
+    expect(error.debug).toMatchObject({
+      model: MODEL,
+      rawResponse: {
+        status: 401,
+        requestId: "req_test123",
+        error: { error: { type: "authentication_error", message: "invalid x-api-key" } },
+      },
+    });
+    expect(error.debug.prompt).toContain(DOCUMENT);
+  });
+
+  it("reports a connection failure plainly", async () => {
+    const error = await failureFor(new APIConnectionError({ message: "Connection error." }));
+
+    expect(error.message).toBe("LLM request failed: Connection error.");
   });
 });
 

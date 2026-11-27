@@ -35,6 +35,7 @@ if (config.ANTHROPIC_API_KEY) {
   extractor = new ClaudeExtractor(client.beta.messages, {
     model: config.LLM_MODEL,
     effort: config.LLM_EFFORT,
+    fallbacks: config.LLM_FALLBACKS,
   });
 } else {
   console.warn("ANTHROPIC_API_KEY is not set: extractions will fail until it is configured");

@@ -22,6 +22,19 @@ This starts Postgres, Redis, `setup` (migrations + seed v1 of the three fixtures
 everything still starts; extractions fail visibly and can be retried once the key is set and the
 worker recreated (`docker compose up -d worker` — a plain `restart` keeps the old environment).
 
+**What the key needs.** A first-party Anthropic API key (console.anthropic.com) with credit; not
+Bedrock or Vertex. A full walkthrough costs a few cents. The worker uses:
+
+- model `claude-opus-5-5` (change with `LLM_MODEL`, e.g. `claude-sonnet-5-5`; only Opus was run on
+  the fixtures);
+- structured outputs (generally available), for the JSON schema;
+- the server-side refusal fallback, a public beta (`server-side-fallback-2026-07-01`), so a
+  false-positive safety decline is retried on another model instead of failing. Set
+  `LLM_FALLBACKS=off` if your account rejects it.
+
+If the key is the problem, the document shows `failed` with the API's reason and what to change
+(e.g. "Anthropic rejected the API key: invalid x-api-key. Check ANTHROPIC_API_KEY.").
+
 ### What to click first
 
 1. Open http://localhost:5173. The three documents go `Queued → Extracting → Extracted` in a few

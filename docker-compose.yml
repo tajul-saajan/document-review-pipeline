@@ -75,6 +75,7 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-claude-opus-5-5}
       LLM_EFFORT: ${LLM_EFFORT:-medium}
+      LLM_FALLBACKS: ${LLM_FALLBACKS:-default}
     depends_on:
       setup:
         condition: service_completed_successfully
