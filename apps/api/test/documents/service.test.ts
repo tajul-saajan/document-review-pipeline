@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { DocumentRepository } from "../../src/documents/repository.js";
-import { DocumentService } from "../../src/documents/service.js";
+import { DocumentService, type UploadInput } from "../../src/documents/service.js";
+import type { JobQueue } from "../../src/queue.js";
 
 type Row = Awaited<ReturnType<DocumentRepository["findAllWithLatestVersion"]>>[number];
 
@@ -49,5 +50,89 @@ describe("DocumentService.listDocuments", () => {
     const result = await service.listDocuments();
 
     expect(result.map((d) => d.id)).toEqual(["a", "b"]);
+  });
+});
+
+type CreatedVersion = Awaited<ReturnType<DocumentRepository["createWithFirstVersion"]>>;
+
+const upload: UploadInput = {
+  type: "invoice",
+  title: "Meridian invoice",
+  pdf: new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]),
+};
+
+const createdVersion: CreatedVersion = { id: "version-1", versionNo: 1, status: "queued" };
+
+function uploadService(
+  createWithFirstVersion: () => Promise<CreatedVersion>,
+  enqueue: JobQueue["enqueue"] = vi.fn().mockResolvedValue(true),
+) {
+  const repository = { createWithFirstVersion: vi.fn(createWithFirstVersion) };
+  const queue = { enqueue: vi.fn(enqueue) };
+  const service = new DocumentService(repository as unknown as DocumentRepository, queue);
+  return { service, repository, queue };
+}
+
+describe("DocumentService.uploadDocument", () => {
+  it("returns a summary of the new document whose id is the one it stored", async () => {
+    const { service, repository } = uploadService(async () => createdVersion);
+
+    const result = await service.uploadDocument(upload);
+
+    expect(result).toStrictEqual({
+      id: expect.stringMatching(/^doc-[0-9a-f-]{36}$/),
+      type: "invoice",
+      title: "Meridian invoice",
+      currentVersion: 1,
+      status: "queued",
+    });
+    expect(repository.createWithFirstVersion).toHaveBeenCalledWith(
+      expect.objectContaining({ id: result.id, type: "invoice", title: "Meridian invoice" }),
+    );
+  });
+
+  it("generates a new document id for every upload", async () => {
+    const { service } = uploadService(async () => createdVersion);
+
+    const first = await service.uploadDocument(upload);
+    const second = await service.uploadDocument(upload);
+
+    expect(first.id).not.toBe(second.id);
+  });
+
+  it("enqueues the new version only after the document has been stored", async () => {
+    let commit!: (version: CreatedVersion) => void;
+    const { service, queue } = uploadService(
+      () => new Promise<CreatedVersion>((resolve) => (commit = resolve)),
+    );
+
+    const pending = service.uploadDocument(upload);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(queue.enqueue).not.toHaveBeenCalled();
+
+    commit(createdVersion);
+    await pending;
+    expect(queue.enqueue).toHaveBeenCalledExactlyOnceWith("version-1");
+  });
+
+  it("does not enqueue anything when storing the document fails", async () => {
+    const dbError = new Error("connection lost");
+    const { service, queue } = uploadService(async () => {
+      throw dbError;
+    });
+
+    await expect(service.uploadDocument(upload)).rejects.toBe(dbError);
+    expect(queue.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("still succeeds when the enqueue reports failure, leaving the version queued", async () => {
+    const { service } = uploadService(
+      async () => createdVersion,
+      async () => false,
+    );
+
+    const result = await service.uploadDocument(upload);
+
+    expect(result).toMatchObject({ currentVersion: 1, status: "queued" });
   });
 });
