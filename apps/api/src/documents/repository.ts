@@ -67,6 +67,44 @@ export class DocumentRepository {
     return version!;
   }
 
+  // Re-queues the current version if, and only if, it is `failed`. Takes the same row lock as
+  // createNextVersion, so a retry can't re-queue a version that a concurrent upload has just made
+  // non-current (failed versions aren't superseded, so it would otherwise be extracted for
+  // nothing). The status condition makes a double submit a no-op. Attempts reset to 0 so earlier
+  // ordinary failures never count towards the crash-loop cap; past attempt rows stay as history.
+  async retryCurrentVersion(documentId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const [document] = await tx.$queryRaw<{ id: string; type: string; title: string }[]>`
+        SELECT id, type, title FROM documents WHERE id = ${documentId} FOR UPDATE`;
+      if (!document) return { outcome: "not_found" as const };
+
+      const current = await tx.documentVersion.findFirst({
+        where: { documentId },
+        orderBy: { versionNo: "desc" },
+        select: { id: true, versionNo: true, status: true },
+      });
+      if (!current) return { outcome: "not_found" as const };
+
+      const { count } = await tx.documentVersion.updateMany({
+        where: { id: current.id, status: VersionStatus.Failed },
+        data: {
+          status: VersionStatus.Queued,
+          attempts: 0,
+          lastError: null,
+          leaseExpiresAt: null,
+          claimToken: null,
+        },
+      });
+      if (count === 0) return { outcome: "not_retryable" as const, status: current.status };
+      return {
+        outcome: "retried" as const,
+        document,
+        versionId: current.id,
+        versionNo: current.versionNo,
+      };
+    });
+  }
+
   // One atomic operation, serialised per document by locking its row: concurrent uploads for the
   // same document queue up here and each gets the next version number, instead of racing for it.
   // Any earlier version still waiting or running is superseded in the same transaction, and its

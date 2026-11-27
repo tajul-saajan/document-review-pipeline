@@ -102,6 +102,35 @@ export class DocumentService {
     return { id, type, title, currentVersion: version.versionNo, status: version.status };
   }
 
+  // Only the current version, and only when it failed: an older failed version has been replaced,
+  // and re-extracting an extracted one would create a second set of values.
+  async retryExtraction(documentId: string): Promise<DocumentSummaryDto> {
+    const result = await this.documents.retryCurrentVersion(documentId);
+    if (result.outcome === "not_found") {
+      throw new HttpError(404, "NOT_FOUND", "Document not found.");
+    }
+    if (result.outcome === "not_retryable") {
+      throw new HttpError(
+        409,
+        "NOT_RETRYABLE",
+        `Only a failed version can be retried; the current version is ${result.status}.`,
+      );
+    }
+
+    const { document, versionId, versionNo } = result;
+    if (!isDocumentType(document.type)) {
+      throw new Error(`document ${document.id} has unknown type ${document.type}`);
+    }
+    await this.queue.enqueue(versionId);
+    return {
+      id: document.id,
+      type: document.type,
+      title: document.title,
+      currentVersion: versionNo,
+      status: VersionStatus.Queued,
+    };
+  }
+
   // Always accepted: a newer document replaces any version still in progress (supersede), so
   // nobody reviews an outdated version. Same Postgres-first, queue-second rule as upload.
   async addVersion(documentId: string, pdf: Uint8Array<ArrayBuffer>): Promise<DocumentSummaryDto> {

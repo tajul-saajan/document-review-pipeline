@@ -22,6 +22,8 @@ const uploadRequest = z.object({
 
 const versionRequest = z.object({ id: z.string().min(1), file: pdfFile });
 
+const documentIdParam = z.object({ id: z.string().min(1) });
+
 const detailRequest = z.object({
   id: z.string().min(1),
   version: z.coerce.number().int().positive().optional(),
@@ -47,6 +49,7 @@ export class DocumentController {
     router.post("/:id/versions", this.upload.single("file"), (req, res) =>
       this.addVersion(req, res),
     );
+    router.post("/:id/retry", (req, res) => this.retry(req, res));
     return router;
   }
 
@@ -57,6 +60,12 @@ export class DocumentController {
   async detail(req: Request, res: Response): Promise<void> {
     const { id, version } = detailRequest.parse({ id: req.params.id, version: req.query.version });
     res.json(await this.documents.getDocument(id, version));
+  }
+
+  // 202: the request only re-queues the work; extraction happens asynchronously.
+  async retry(req: Request, res: Response): Promise<void> {
+    const { id } = documentIdParam.parse({ id: req.params.id });
+    res.status(202).json(await this.documents.retryExtraction(id));
   }
 
   async create(req: Request, res: Response): Promise<void> {
