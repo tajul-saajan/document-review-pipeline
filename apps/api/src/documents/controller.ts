@@ -9,11 +9,18 @@ export interface DocumentControllerOptions {
   maxUploadBytes: number;
 }
 
+const pdfFile = z.custom<Express.Multer.File>(
+  (file) => file !== undefined,
+  "A PDF file is required",
+);
+
 const uploadRequest = z.object({
   type: z.enum(Object.values(DocumentType)),
   title: z.string().trim().min(1).max(200).optional(),
-  file: z.custom<Express.Multer.File>((file) => file !== undefined, "A PDF file is required"),
+  file: pdfFile,
 });
+
+const versionRequest = z.object({ id: z.string().min(1), file: pdfFile });
 
 export class DocumentController {
   private readonly upload: multer.Multer;
@@ -31,6 +38,9 @@ export class DocumentController {
     const router = Router();
     router.get("/", (req, res) => this.list(req, res));
     router.post("/", this.upload.single("file"), (req, res) => this.create(req, res));
+    router.post("/:id/versions", this.upload.single("file"), (req, res) =>
+      this.addVersion(req, res),
+    );
     return router;
   }
 
@@ -40,22 +50,28 @@ export class DocumentController {
 
   async create(req: Request, res: Response): Promise<void> {
     const { type, title, file } = uploadRequest.parse({ ...req.body, file: req.file });
-    // The client-supplied MIME type is just a claim; the file's own header is the evidence.
-    if (!isPdf(file.buffer)) {
-      throw new HttpError(415, "UNSUPPORTED_MEDIA_TYPE", "The uploaded file is not a PDF.");
-    }
     const document = await this.documents.uploadDocument({
       type,
       title: title ?? titleFromFileName(file.originalname),
-      // Copied into a plain ArrayBuffer-backed array, the type Prisma's Bytes column accepts.
-      pdf: new Uint8Array(file.buffer),
+      pdf: pdfBytes(file),
     });
+    res.status(201).location(`/documents/${document.id}`).json(document);
+  }
+
+  async addVersion(req: Request, res: Response): Promise<void> {
+    const { id, file } = versionRequest.parse({ id: req.params.id, file: req.file });
+    const document = await this.documents.addVersion(id, pdfBytes(file));
     res.status(201).location(`/documents/${document.id}`).json(document);
   }
 }
 
-function isPdf(bytes: Buffer): boolean {
-  return bytes.subarray(0, 5).toString("latin1") === "%PDF-";
+// The client-supplied MIME type is just a claim; the file's own header is the evidence.
+function pdfBytes(file: Express.Multer.File): Uint8Array<ArrayBuffer> {
+  if (file.buffer.subarray(0, 5).toString("latin1") !== "%PDF-") {
+    throw new HttpError(415, "UNSUPPORTED_MEDIA_TYPE", "The uploaded file is not a PDF.");
+  }
+  // Copied into a plain ArrayBuffer-backed array, the type Prisma's Bytes column accepts.
+  return new Uint8Array(file.buffer);
 }
 
 function titleFromFileName(name: string): string {

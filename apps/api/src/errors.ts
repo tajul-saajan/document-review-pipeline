@@ -1,3 +1,4 @@
+import { Prisma } from "@lomi/db";
 import type { ErrorRequestHandler, RequestHandler } from "express";
 import multer from "multer";
 import { ZodError } from "zod";
@@ -35,6 +36,12 @@ function toResponse(err: unknown): [number, ErrorBody] {
   if (err instanceof ZodError) {
     const details = err.issues.map(({ path, message }) => ({ field: path.join("."), message }));
     return [422, { error: { code: "VALIDATION_FAILED", message: "Invalid request", details } }];
+  }
+
+  // A unique-constraint race the per-document lock should already prevent; if it happens anyway,
+  // it's a conflict the client can retry, not a server fault.
+  if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+    return [409, body("CONFLICT", "The request conflicts with a concurrent change. Retry.")];
   }
 
   // Multer's errors carry no HTTP status; they are all problems with the uploaded request.

@@ -1,4 +1,4 @@
-import type { DocumentType } from "@lomi/core";
+import { type DocumentType, VersionStatus } from "@lomi/core";
 import type { DbClient, PrismaClient } from "@lomi/db";
 
 export interface NewDocument {
@@ -34,5 +34,35 @@ export class DocumentRepository {
       select: { versions: { select: { id: true, versionNo: true, status: true } } },
     });
     return version!;
+  }
+
+  // One atomic operation, serialised per document by locking its row: concurrent uploads for the
+  // same document queue up here and each gets the next version number, instead of racing for it.
+  // Any earlier version still waiting or running is superseded in the same transaction, and its
+  // claim token is cleared so an in-flight worker run can no longer write to it.
+  // Returns null if the document doesn't exist.
+  async createNextVersion(documentId: string, pdf: Uint8Array<ArrayBuffer>) {
+    return this.prisma.$transaction(async (tx) => {
+      const [document] = await tx.$queryRaw<{ id: string; type: string; title: string }[]>`
+        SELECT id, type, title FROM documents WHERE id = ${documentId} FOR UPDATE`;
+      if (!document) return null;
+
+      const { _max } = await tx.documentVersion.aggregate({
+        where: { documentId },
+        _max: { versionNo: true },
+      });
+      await tx.documentVersion.updateMany({
+        where: {
+          documentId,
+          status: { in: [VersionStatus.Queued, VersionStatus.Extracting] },
+        },
+        data: { status: VersionStatus.Superseded, claimToken: null, leaseExpiresAt: null },
+      });
+      const version = await tx.documentVersion.create({
+        data: { documentId, versionNo: (_max.versionNo ?? 0) + 1, pdf },
+        select: { id: true, versionNo: true, status: true },
+      });
+      return { document, version };
+    });
   }
 }

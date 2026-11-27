@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DocumentSummaryDto } from "@lomi/contracts";
 import { type DocumentType, isDocumentType } from "@lomi/core";
+import { HttpError } from "../errors.js";
 import type { JobQueue } from "../queue.js";
 import type { DocumentRepository } from "./repository.js";
 
@@ -38,5 +39,25 @@ export class DocumentService {
     const version = await this.documents.createWithFirstVersion({ id, type, title, pdf });
     await this.queue.enqueue(version.id);
     return { id, type, title, currentVersion: version.versionNo, status: version.status };
+  }
+
+  // Always accepted: a newer document replaces any version still in progress (supersede), so
+  // nobody reviews an outdated version. Same Postgres-first, queue-second rule as upload.
+  async addVersion(documentId: string, pdf: Uint8Array<ArrayBuffer>): Promise<DocumentSummaryDto> {
+    const created = await this.documents.createNextVersion(documentId, pdf);
+    if (!created) throw new HttpError(404, "NOT_FOUND", "Document not found.");
+
+    const { document, version } = created;
+    if (!isDocumentType(document.type)) {
+      throw new Error(`document ${document.id} has unknown type ${document.type}`);
+    }
+    await this.queue.enqueue(version.id);
+    return {
+      id: document.id,
+      type: document.type,
+      title: document.title,
+      currentVersion: version.versionNo,
+      status: version.status,
+    };
   }
 }
