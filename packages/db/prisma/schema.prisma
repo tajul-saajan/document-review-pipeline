@@ -91,11 +91,16 @@ model ExtractedValue {
   versionId     String   @map("version_id") @db.Uuid
   field         String
   fieldType     String   @map("field_type")
+  // Canonical form for comparison; sourceText is the same value as the document prints it,
+  // which is what the reviewer sees.
   value         String?
+  sourceText    String?  @map("source_text")
+  currency      String?
   evidence      String?
   evidenceStart Int?     @map("evidence_start")
   evidenceEnd   Int?     @map("evidence_end")
   gapReason     String?  @map("gap_reason")
+  gapDetail     String?  @map("gap_detail")
   createdAt     DateTime @default(now()) @map("created_at")
 
   version DocumentVersion @relation(fields: [versionId], references: [id])
