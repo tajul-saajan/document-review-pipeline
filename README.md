@@ -123,15 +123,37 @@ logs are in Postgres.
 5. **Reconciler** (worker start-up + every 10s) re-enqueues anything queued or with an expired
    lease, **from Postgres** — which is what makes Redis disposable.
 
-| When…                                 | Then                                                                            |
-| ------------------------------------- | ------------------------------------------------------------------------------- |
-| Redis down during upload              | Upload succeeds; version stays `queued`; reconciler enqueues it later           |
-| Redis flushed                         | Reconciler re-enqueues from Postgres                                            |
-| Worker killed mid-extraction          | Lease expires, version reclaimed and re-run (worst case ≈ 40s)                  |
-| `docker compose restart`              | Worker finishes in-flight jobs first (60s grace period)                         |
-| Same version delivered twice          | Second claim matches nothing; `UNIQUE(version_id, field)` as backstop           |
-| LLM or parse error                    | `failed` with the error, prompt and raw response; **Retry** in the UI           |
-| PDF that crashes the worker each time | After 3 claims: `failed` (`worker_crashed_repeatedly`), not retried forever     |
+### A version's lifecycle
+
+Every scenario is a move between these five statuses, all stored in Postgres. No status waits on
+Redis, and every path ends in `extracted`, `failed` (retryable) or `superseded`; nothing stays
+`extracting`.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> queued: upload (PDF stored, then enqueued)
+    queued --> queued: Redis down or flushed, reconciler re-enqueues from Postgres
+    queued --> extracting: worker claims (lease + claim token)
+    extracting --> extracted: values and carried reviews saved in one transaction
+    extracting --> failed: LLM or parse error (error, prompt, raw response stored)
+    extracting --> extracting: worker killed, lease expires, reclaimed (under 3 attempts)
+    extracting --> failed: lease expired at the 3rd attempt (worker_crashed_repeatedly)
+    failed --> queued: Retry (current version only)
+    queued --> superseded: newer version uploaded
+    extracting --> superseded: newer version uploaded (the run's writes are fenced out)
+    extracted --> [*]
+    superseded --> [*]
+```
+
+Scenarios that change no status:
+
+| When…                        | Then                                                                         |
+| ---------------------------- | ---------------------------------------------------------------------------- |
+| Same version delivered twice | Second claim matches nothing; `UNIQUE(version_id, field)` as backstop        |
+| `docker compose restart`     | Worker finishes in-flight jobs first (60s grace period)                      |
+| Worker killed                | Recovery takes at worst lease + reconcile interval ≈ 40s                     |
+| A newer version is uploaded  | An `extracted` or `failed` older version stays as it is, viewable read-only  |
 
 ## Evidence and "unchanged"
 
