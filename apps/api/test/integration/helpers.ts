@@ -72,7 +72,9 @@ export async function seedDocument(prisma: PrismaClient, seed: DocumentSeed = {}
 }
 
 // Real unpdf output of fixtures/documents/*.pdf, kept with core's tests (see its fixtures/README.md).
-export function parsedFixture(name: "invoice-001" | "invoice-001.v2"): string {
+export function parsedFixture(
+  name: "invoice-001" | "invoice-001.v2" | "lease-excerpt-001" | "market-report-excerpt-001",
+): string {
   const dir = path.resolve(import.meta.dirname, "../../../../packages/core/test/fixtures");
   return readFileSync(path.join(dir, `${name}.txt`), "utf8");
 }
