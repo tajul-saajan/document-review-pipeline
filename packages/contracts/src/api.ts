@@ -1,4 +1,11 @@
-import type { DocumentType, VersionStatus } from "@lomi/core";
+import type {
+  DocumentType,
+  FieldType,
+  GapReason,
+  ReviewAction,
+  ReviewState,
+  VersionStatus,
+} from "@lomi/core";
 
 export interface DocumentSummaryDto {
   id: string;
@@ -6,4 +13,63 @@ export interface DocumentSummaryDto {
   title: string;
   currentVersion: number;
   status: VersionStatus;
+}
+
+export interface ReviewDto {
+  action: ReviewAction;
+  correctedValue: string | null;
+  note: string | null;
+  createdAt: string;
+  carriedOver: boolean;
+}
+
+// The same field in the latest earlier extracted version, so a reviewer can see what changed.
+export interface PreviousValueDto {
+  versionNo: number;
+  value: string | null;
+  sourceText: string | null;
+  currency: string | null;
+  review: ReviewDto | null;
+}
+
+export interface ValueDto {
+  id: string;
+  field: string;
+  fieldType: FieldType;
+  // Canonical value; sourceText is how the document prints it.
+  value: string | null;
+  sourceText: string | null;
+  currency: string | null;
+  evidence: string | null;
+  // Offsets into DocumentDetailDto.version.text, for highlighting.
+  evidenceStart: number | null;
+  evidenceEnd: number | null;
+  gapReason: GapReason | null;
+  gapDetail: string | null;
+  reviewState: ReviewState;
+  review: ReviewDto | null;
+  previous: PreviousValueDto | null;
+}
+
+export interface VersionSummaryDto {
+  versionNo: number;
+  status: VersionStatus;
+  createdAt: string;
+}
+
+export interface DocumentDetailDto {
+  id: string;
+  type: DocumentType;
+  title: string;
+  currentVersion: number;
+  // The version shown: the current one unless another was requested.
+  version: {
+    versionNo: number;
+    status: VersionStatus;
+    lastError: string | null;
+    createdAt: string;
+    text: string | null;
+  };
+  versions: VersionSummaryDto[];
+  values: ValueDto[];
 }
