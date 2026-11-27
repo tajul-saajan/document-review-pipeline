@@ -25,6 +25,7 @@ export function toPreviousDto(
     value: row.value,
     sourceText: row.sourceText,
     currency: row.currency,
+    gapReason: row.gapReason as GapReason | null,
     review: toReviewDto(row.reviews[0]),
   };
 }

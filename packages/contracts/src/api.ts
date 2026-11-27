@@ -29,6 +29,8 @@ export interface PreviousValueDto {
   value: string | null;
   sourceText: string | null;
   currency: string | null;
+  // Set when the field was a gap in that version, so "was not found" isn't shown as a bare null.
+  gapReason: GapReason | null;
   review: ReviewDto | null;
 }
 

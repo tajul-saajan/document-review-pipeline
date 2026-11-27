@@ -568,6 +568,7 @@ describe("GET /documents/:id — previous version beside each value", () => {
       value: "5230.29",
       sourceText: "$5,230.29",
       currency: "USD",
+      gapReason: null,
       review: {
         action: "correct",
         correctedValue: "5230.30",
@@ -582,6 +583,29 @@ describe("GET /documents/:id — previous version beside each value", () => {
       value: "INV-2025-0847",
       review: null,
     });
+  });
+
+  it("shows why a field was a gap in the previous version, not just a null value", async () => {
+    const id = await seedInvoice([
+      { versionNo: 1, status: "extracted", parsedText: V1_TEXT },
+      { versionNo: 2, status: "extracted", parsedText: V2_TEXT },
+    ]);
+    await seedValues(
+      id,
+      1,
+      V1_TEXT,
+      V1_FIELDS.map((f) => (f.field === "vendor_name" ? VENDOR_NAME_GAP : f)),
+    );
+    await seedValues(id, 2, V2_TEXT, V2_FIELDS);
+
+    const { body } = await getDetail(id);
+
+    expect(valueOf(body, "vendor_name").previous).toMatchObject({
+      versionNo: 1,
+      value: null,
+      gapReason: "evidence_not_in_text",
+    });
+    expect(valueOf(body, "invoice_number").previous?.gapReason).toBeNull();
   });
 
   it("has no previous value for the first version", async () => {
