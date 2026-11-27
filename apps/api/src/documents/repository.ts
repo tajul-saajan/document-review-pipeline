@@ -52,7 +52,7 @@ export class DocumentRepository {
   findValuesWithLatestReview(versionId: string, db: DbClient = this.prisma) {
     return db.extractedValue.findMany({
       where: { versionId },
-      include: { reviews: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1 } },
+      include: { reviews: { orderBy: { seq: "desc" }, take: 1 } },
     });
   }
 

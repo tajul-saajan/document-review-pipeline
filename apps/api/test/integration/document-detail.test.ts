@@ -404,21 +404,22 @@ describe("GET /documents/:id — reviews", () => {
     });
   });
 
-  it("uses the newest review when a value has several, whatever the insertion order", async () => {
+  // "Latest" is the last review written (reviews are append-only; seq records insertion order),
+  // not the one with the newest timestamp or id.
+  it("uses the most recently written review when a value has several", async () => {
     const { id, ids } = await seedReviewedInvoice();
-    // Newest inserted first, so storage order disagrees with time order.
+    await seedReview(ids.due_date!, { action: "approve", createdAt: T0 });
     await seedReview(ids.due_date!, {
       action: "correct",
       correctedValue: "2025-10-15",
       createdAt: minutesAfter(T0, 5),
     });
-    await seedReview(ids.due_date!, { action: "approve", createdAt: T0 });
-    await seedReview(ids.total_amount!, { action: "approve", createdAt: minutesAfter(T0, 5) });
     await seedReview(ids.total_amount!, {
       action: "correct",
       correctedValue: "5230.30",
       createdAt: T0,
     });
+    await seedReview(ids.total_amount!, { action: "approve", createdAt: minutesAfter(T0, 5) });
 
     const { body } = await getDetail(id);
 
@@ -434,33 +435,37 @@ describe("GET /documents/:id — reviews", () => {
     });
   });
 
-  it("picks the same latest review for reviews made at the same moment, whatever the insertion order", async () => {
+  it("picks the last-written review for reviews made in the same millisecond, whatever their ids", async () => {
     const { id, ids } = await seedReviewedInvoice();
-    const approve = { id: "00000000-0000-4000-8000-000000000001", action: "approve" as const };
-    const correct = {
+    // Ids deliberately ordered against insertion order for one value and with it for the other,
+    // so neither the timestamp nor the id can be what decides.
+    await seedReview(ids.invoice_number!, {
       id: "00000000-0000-4000-8000-000000000002",
-      action: "correct" as const,
-      correctedValue: "X",
-    };
-    // Ids are primary keys, so the second value gets its own pair with the same id order.
-    await seedReview(ids.invoice_number!, { ...approve, createdAt: T0 });
-    await seedReview(ids.invoice_number!, { ...correct, createdAt: T0 });
-    await seedReview(ids.issue_date!, {
-      ...correct,
-      id: "00000000-0000-4000-8000-000000000012",
+      action: "approve",
+      createdAt: T0,
+    });
+    await seedReview(ids.invoice_number!, {
+      id: "00000000-0000-4000-8000-000000000001",
+      action: "correct",
+      correctedValue: "INV-2025-0848",
       createdAt: T0,
     });
     await seedReview(ids.issue_date!, {
-      ...approve,
       id: "00000000-0000-4000-8000-000000000011",
+      action: "correct",
+      correctedValue: "2025-09-15",
+      createdAt: T0,
+    });
+    await seedReview(ids.issue_date!, {
+      id: "00000000-0000-4000-8000-000000000012",
+      action: "approve",
       createdAt: T0,
     });
 
     const { body } = await getDetail(id);
 
-    expect(valueOf(body, "invoice_number").reviewState).toBe(
-      valueOf(body, "issue_date").reviewState,
-    );
+    expect(valueOf(body, "invoice_number").reviewState).toBe("corrected");
+    expect(valueOf(body, "issue_date").reviewState).toBe("approved");
   });
 
   it("is carried over, keeping the carried correction, when the latest review came from the previous version", async () => {
