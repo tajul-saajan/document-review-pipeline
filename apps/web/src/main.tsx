@@ -1,6 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { DocumentDetail } from "./pages/DocumentDetail";
 import { DocumentList } from "./pages/DocumentList";
 import { queryClient } from "./query";
 import { Link, useRoute } from "./router";
@@ -17,6 +18,9 @@ function App() {
       </header>
       <main>
         {route.page === "list" && <DocumentList />}
+        {route.page === "detail" && (
+          <DocumentDetail key={route.id} id={route.id} version={route.version} />
+        )}
         {route.page === "notFound" && <p>Page not found.</p>}
       </main>
     </>

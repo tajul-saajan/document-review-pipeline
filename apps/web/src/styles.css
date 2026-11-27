@@ -389,6 +389,10 @@ table.documents th {
   background: var(--corrected-bg);
 }
 
+.annotation.carried {
+  background: var(--carried-bg);
+}
+
 .previous {
   background: var(--pending-bg);
 }
