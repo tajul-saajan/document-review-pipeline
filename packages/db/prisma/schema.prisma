@@ -119,14 +119,19 @@ model Review {
   valueId             String       @map("value_id") @db.Uuid
   action              ReviewAction
   correctedValue      String?      @map("corrected_value")
+  // A money correction carries its own currency: a gap has none to inherit.
+  correctedCurrency   String?      @map("corrected_currency")
   note                String?
   carriedFromReviewId String?      @map("carried_from_review_id") @db.Uuid
   createdAt           DateTime     @default(now()) @map("created_at")
+  // Defines "latest review": strictly in insertion order, even for reviews created in the same
+  // millisecond (a double submit), which createdAt and random UUIDs can't order.
+  seq                 BigInt       @default(autoincrement())
 
   value       ExtractedValue @relation(fields: [valueId], references: [id])
   carriedFrom Review?        @relation("CarryOver", fields: [carriedFromReviewId], references: [id])
   carriedTo   Review[]       @relation("CarryOver")
 
-  @@index([valueId, createdAt])
+  @@index([valueId, seq])
   @@map("reviews")
 }
