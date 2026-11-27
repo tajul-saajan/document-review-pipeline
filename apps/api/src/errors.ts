@@ -1,4 +1,5 @@
 import type { ErrorRequestHandler, RequestHandler } from "express";
+import multer from "multer";
 import { ZodError } from "zod";
 
 // Services throw this for outcomes the client caused (unknown id, conflicting state); anything
@@ -34,6 +35,13 @@ function toResponse(err: unknown): [number, ErrorBody] {
   if (err instanceof ZodError) {
     const details = err.issues.map(({ path, message }) => ({ field: path.join("."), message }));
     return [422, { error: { code: "VALIDATION_FAILED", message: "Invalid request", details } }];
+  }
+
+  // Multer's errors carry no HTTP status; they are all problems with the uploaded request.
+  if (err instanceof multer.MulterError) {
+    return err.code === "LIMIT_FILE_SIZE"
+      ? [413, body("FILE_TOO_LARGE", "The uploaded file is too large.")]
+      : [400, body("BAD_REQUEST", err.message)];
   }
 
   // Express's own middleware (e.g. the JSON body parser) marks client errors with a 4xx

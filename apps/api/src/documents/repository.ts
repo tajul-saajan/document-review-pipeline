@@ -1,4 +1,12 @@
+import type { DocumentType } from "@lomi/core";
 import type { DbClient, PrismaClient } from "@lomi/db";
+
+export interface NewDocument {
+  id: string;
+  type: DocumentType;
+  title: string;
+  pdf: Uint8Array<ArrayBuffer>;
+}
 
 export class DocumentRepository {
   constructor(private readonly prisma: PrismaClient) {}
@@ -15,5 +23,16 @@ export class DocumentRepository {
         },
       },
     });
+  }
+
+  // A nested create is a single atomic statement: a document never exists without version 1.
+  async createWithFirstVersion({ id, type, title, pdf }: NewDocument, db: DbClient = this.prisma) {
+    const {
+      versions: [version],
+    } = await db.document.create({
+      data: { id, type, title, versions: { create: { versionNo: 1, pdf } } },
+      select: { versions: { select: { id: true, versionNo: true, status: true } } },
+    });
+    return version!;
   }
 }

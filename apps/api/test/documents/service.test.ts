@@ -19,7 +19,7 @@ function serviceReturning(rows: Row[]): DocumentService {
   const repository = {
     findAllWithLatestVersion: vi.fn().mockResolvedValue(rows),
   } as unknown as DocumentRepository;
-  return new DocumentService(repository);
+  return new DocumentService(repository, { enqueue: vi.fn().mockResolvedValue(true) });
 }
 
 describe("DocumentService.listDocuments", () => {

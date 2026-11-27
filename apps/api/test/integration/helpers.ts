@@ -6,10 +6,19 @@ import { createApp } from "../../src/app.js";
 import { DocumentController } from "../../src/documents/controller.js";
 import { DocumentRepository } from "../../src/documents/repository.js";
 import { DocumentService } from "../../src/documents/service.js";
+import type { JobQueue } from "../../src/queue.js";
+
+export const noopQueue: JobQueue = { enqueue: async () => true };
 
 // Same wiring as src/main.ts, against the test database.
-export function buildApp(prisma: PrismaClient): Express {
-  const documents = new DocumentController(new DocumentService(new DocumentRepository(prisma)));
+export function buildApp(
+  prisma: PrismaClient,
+  { queue = noopQueue, maxUploadBytes = 10 * 1024 * 1024 } = {},
+): Express {
+  const documents = new DocumentController(
+    new DocumentService(new DocumentRepository(prisma), queue),
+    { maxUploadBytes },
+  );
   return createApp({ documents });
 }
 

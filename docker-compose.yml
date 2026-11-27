@@ -53,6 +53,8 @@ services:
     environment:
       DATABASE_URL: *database-url
       PORT: 3000
+      # No depends_on redis: the API must start and accept uploads while Redis is down.
+      REDIS_URL: redis://redis:6379
     ports: ["${API_HOST_PORT:-3100}:3000"]
     depends_on:
       setup:
