@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@lomi/db";
 import { describe, expect, it, vi } from "vitest";
+import { ExtractionError, type LlmExtraction } from "../../src/extraction/llm.js";
 import type { ExtractionRepository } from "../../src/extraction/repository.js";
 import { ExtractionService } from "../../src/extraction/service.js";
 
@@ -9,9 +10,18 @@ import { ExtractionService } from "../../src/extraction/service.js";
 const VERSION_ID = "8f6a0c2e-4b1d-4e7a-9c3f-2d5b6a7e8f90";
 const TOKEN = "c0ffee00-0000-4000-8000-000000000001";
 
+const LLM_RESULT = {
+  model: "fake-model",
+  prompt: "fake prompt",
+  rawResponse: { stop_reason: "end_turn" },
+  output: { fields: [] } as unknown,
+};
+
 function setup({
   claim = TOKEN as string | null,
   parse = async (_pdf: Uint8Array) => "parsed text",
+  documentType = "invoice",
+  extract = async (): Promise<LlmExtraction> => LLM_RESULT,
   markExtracted = true,
   markFailed = true,
 } = {}) {
@@ -20,20 +30,13 @@ function setup({
     renewLease: vi.fn().mockResolvedValue(true),
     findForExtraction: vi
       .fn()
-      .mockResolvedValue({ pdf: new Uint8Array([1]), document: { type: "invoice" } }),
+      .mockResolvedValue({ pdf: new Uint8Array([1]), document: { type: documentType } }),
     markExtracted: vi.fn().mockResolvedValue(markExtracted),
     markFailed: vi.fn().mockResolvedValue(markFailed),
     recordAttempt: vi.fn().mockResolvedValue(undefined),
     createValues: vi.fn().mockResolvedValue(undefined),
   };
-  const extractor = {
-    extract: vi.fn().mockResolvedValue({
-      model: "fake-model",
-      prompt: "fake prompt",
-      rawResponse: {},
-      output: { fields: [] },
-    }),
-  };
+  const extractor = { extract: vi.fn(extract) };
   // A transaction runner, not a Prisma mock: it hands the callback a client and propagates
   // its rejection, which is all the service relies on.
   const prisma = {
@@ -132,5 +135,89 @@ describe("ExtractionService.process", () => {
 
     expect(await service.process(VERSION_ID)).toBe("skipped");
     expect(repository.recordAttempt).not.toHaveBeenCalled();
+  });
+});
+
+describe("ExtractionService.process — LLM step", () => {
+  it("fails with the extractor's debug data when the extractor throws an ExtractionError", async () => {
+    const debug = {
+      model: "claude-x",
+      prompt: "the prompt",
+      rawResponse: { stop_reason: "refusal" },
+    };
+    const { service, repository } = setup({
+      extract: async () => {
+        throw new ExtractionError("The model declined to extract this document.", debug);
+      },
+    });
+
+    expect(await service.process(VERSION_ID)).toBe("failed");
+    expect(repository.createValues).not.toHaveBeenCalled();
+    expect(repository.markFailed).toHaveBeenCalledWith(
+      VERSION_ID,
+      TOKEN,
+      "The model declined to extract this document.",
+      "parsed text",
+      expect.anything(),
+    );
+    expect(repository.recordAttempt).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "failed", ...debug }),
+      expect.anything(),
+    );
+  });
+
+  it("fails without throwing when the extractor rejects with a plain error", async () => {
+    const { service, repository } = setup({
+      extract: async () => {
+        throw new Error("socket hang up");
+      },
+    });
+
+    expect(await service.process(VERSION_ID)).toBe("failed");
+    expect(repository.markFailed).toHaveBeenCalledWith(
+      VERSION_ID,
+      TOKEN,
+      "socket hang up",
+      "parsed text",
+      expect.anything(),
+    );
+  });
+
+  it("fails on malformed output with a readable reason and keeps the raw response", async () => {
+    const { service, repository } = setup({
+      extract: async () => ({ ...LLM_RESULT, output: { fields: [{ field: "po_number" }] } }),
+    });
+
+    expect(await service.process(VERSION_ID)).toBe("failed");
+    expect(repository.createValues).not.toHaveBeenCalled();
+    const error: string = repository.markFailed.mock.calls[0]![2];
+    expect(error).toBeTruthy();
+    // A readable sentence, not a serialised list of schema issues.
+    expect(error).not.toMatch(/[[{]/);
+    expect(repository.recordAttempt).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outcome: "failed",
+        error,
+        model: LLM_RESULT.model,
+        prompt: LLM_RESULT.prompt,
+        rawResponse: LLM_RESULT.rawResponse,
+      }),
+      expect.anything(),
+    );
+  });
+
+  it("fails an unknown document type without parsing or calling the LLM", async () => {
+    const { service, repository, parsePdf, extractor } = setup({ documentType: "purchase_order" });
+
+    expect(await service.process(VERSION_ID)).toBe("failed");
+    expect(parsePdf).not.toHaveBeenCalled();
+    expect(extractor.extract).not.toHaveBeenCalled();
+    expect(repository.markFailed).toHaveBeenCalledWith(
+      VERSION_ID,
+      TOKEN,
+      expect.stringContaining("purchase_order"),
+      undefined,
+      expect.anything(),
+    );
   });
 });
