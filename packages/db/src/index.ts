@@ -1,5 +1,13 @@
-import type { VersionStatus as CoreVersionStatus } from "@lomi/core";
-import { type Prisma, PrismaClient, type VersionStatus as DbVersionStatus } from "@prisma/client";
+import type {
+  ReviewAction as CoreReviewAction,
+  VersionStatus as CoreVersionStatus,
+} from "@lomi/core";
+import {
+  type Prisma,
+  PrismaClient,
+  type ReviewAction as DbReviewAction,
+  type VersionStatus as DbVersionStatus,
+} from "@prisma/client";
 
 export * from "@prisma/client";
 
@@ -12,7 +20,8 @@ export function createPrismaClient(datasourceUrl?: string): PrismaClient {
   return new PrismaClient(datasourceUrl ? { datasourceUrl } : undefined);
 }
 
-// Fails the build if the Postgres enum and core's copy of VersionStatus drift apart.
+// Fail the build if a Postgres enum and core's copy of it drift apart.
 type Equals<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 type Assert<T extends true> = T;
 export type VersionStatusInSync = Assert<Equals<DbVersionStatus, CoreVersionStatus>>;
+export type ReviewActionInSync = Assert<Equals<DbReviewAction, CoreReviewAction>>;
