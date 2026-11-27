@@ -18,9 +18,20 @@ export interface DocumentSummaryDto {
 export interface ReviewDto {
   action: ReviewAction;
   correctedValue: string | null;
+  correctedCurrency: string | null;
   note: string | null;
   createdAt: string;
   carriedOver: boolean;
+}
+
+export type ReviewRequestDto =
+  | { action: "approve"; note?: string }
+  | { action: "correct"; correctedValue: string; correctedCurrency?: string; note?: string };
+
+export interface ReviewResultDto {
+  valueId: string;
+  reviewState: ReviewState;
+  review: ReviewDto;
 }
 
 // The same field in the latest earlier extracted version, so a reviewer can see what changed.
