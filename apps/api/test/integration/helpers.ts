@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import type { PrismaClient, VersionStatus } from "@lomi/db";
 import { fixturePdf } from "@lomi/testing";
 import type { Express } from "express";
@@ -29,7 +31,15 @@ export interface DocumentSeed {
   title?: string;
   createdAt?: Date;
   // Inserted in the order given, so tests control insertion order independently of versionNo.
-  versions?: { versionNo: number; status?: VersionStatus }[];
+  versions?: VersionSeed[];
+}
+
+export interface VersionSeed {
+  versionNo: number;
+  status?: VersionStatus;
+  parsedText?: string;
+  lastError?: string;
+  createdAt?: Date;
 }
 
 export async function seedDocument(prisma: PrismaClient, seed: DocumentSeed = {}): Promise<string> {
@@ -47,11 +57,20 @@ export async function seedDocument(prisma: PrismaClient, seed: DocumentSeed = {}
         documentId: document.id,
         versionNo: version.versionNo,
         status: version.status,
+        parsedText: version.parsedText,
+        lastError: version.lastError,
+        createdAt: version.createdAt,
         pdf: fixturePdf(),
       },
     });
   }
   return document.id;
+}
+
+// Real unpdf output of fixtures/documents/*.pdf, kept with core's tests (see its fixtures/README.md).
+export function parsedFixture(name: "invoice-001" | "invoice-001.v2"): string {
+  const dir = path.resolve(import.meta.dirname, "../../../../packages/core/test/fixtures");
+  return readFileSync(path.join(dir, `${name}.txt`), "utf8");
 }
 
 export function minutesAfter(base: Date, minutes: number): Date {
