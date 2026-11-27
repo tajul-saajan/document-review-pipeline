@@ -85,5 +85,13 @@ services:
     # drains active jobs on SIGTERM, so give it time to finish them.
     stop_grace_period: 60s
 
+  web:
+    build:
+      context: .
+      target: web
+    # No depends_on: nginx resolves the API per request, so the UI comes up on its own.
+    ports: ["${WEB_HOST_PORT:-5173}:8080"]
+    restart: unless-stopped
+
 volumes:
   pgdata:

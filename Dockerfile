@@ -35,3 +35,12 @@ FROM build AS worker
 USER node
 WORKDIR /app/apps/worker
 CMD ["node", "dist/main.js"]
+
+FROM build AS web-build
+RUN pnpm turbo run build --filter=@lomi/web...
+
+# Static files only; nginx also proxies /api so the browser stays on one origin.
+FROM nginxinc/nginx-unprivileged:1.27-alpine AS web
+COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=web-build /app/apps/web/dist /usr/share/nginx/html
+EXPOSE 8080
