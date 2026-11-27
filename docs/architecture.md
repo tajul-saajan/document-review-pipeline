@@ -26,10 +26,27 @@ src/
   main.ts            composition root: config, Prisma, queue, wiring, listen
   app.ts             express app from injected deps (tests build it against a test DB)
   config.ts
-  documents/         controller.ts → service.ts → repository.ts
+  errors.ts          HttpError + error middleware (ZodError → 422, Prisma P2002 → 409, …)
+  queue.ts           ExtractionQueue: enqueue after commit, time-boxed, never throws
+  documents/         controller.ts → service.ts → repository.ts, mappers.ts (rows → DTOs)
+  values/            controller.ts → service.ts → repository.ts (POST /values/:id/review)
 ```
 
 Controller: parse/validate, map results and errors to HTTP. Service: business rules, transactions, enqueue after commit; returns DTOs. Repository: named queries; methods accept an optional transaction client.
+
+## `apps/worker`
+
+```
+src/
+  main.ts            composition root: BullMQ Worker, reconciler, graceful shutdown
+  config.ts
+  extraction/
+    service.ts       claim → parse → LLM → validate → fenced transaction (values, carry-over)
+    repository.ts    claim, lease renewal, terminal writes, reclaim/crash-loop queries
+    reconciler.ts    rebuilds the queue from Postgres (start-up + every 10s)
+    llm.ts           ClaudeExtractor / MissingKeyExtractor; failures carry prompt + response
+    pdf.ts           unpdf text extraction
+```
 
 ## `packages/core` — domain rules, no I/O
 
@@ -37,11 +54,13 @@ No DB, network, fs or `process.env`; only runtime dep is zod. Apps orchestrate s
 
 - `fields.ts` — document types + expected fields (typed copy of `fixtures/expected-fields.json`).
 - `prompt.ts` — builds the extraction request (system, user, structured-output schema).
-- `evidence.ts` — normalise (whitespace runs incl. newlines → one space; unify curly quotes/dashes; case-sensitive); `findEvidence(text, quote) → {start,end} | null` in original offsets.
-- `extraction.ts` — raw LLM output → one value-or-gap per expected field. Gap reasons: `not_found`, `evidence_not_in_text`, `not_returned`, `invalid_format`. Malformed output throws → worker records failed attempt.
+- `evidence.ts` — normalise (whitespace runs incl. newlines → one space; unify curly quotes/dashes; case-sensitive); `findEvidence(text, quote) → {start, end, text} | null` in original offsets (`text` is the document's own wording, stored as the evidence).
+- `values.ts` — canonical value formats per field type; `canonicalFromSource` reads the printed value (digits and decimal places kept, grouping understood, unambiguous dates only).
+- `currency.ts` — `isCurrencyEvidenced`: ISO code or a symbol consistent with it in the quote.
+- `extraction.ts` — raw LLM output → one value-or-gap per expected field. Gap reasons: `not_returned`, `not_found`, `evidence_not_in_text`, `invalid_format`, `value_not_in_evidence`, `currency_not_in_evidence`. Malformed output throws → worker records failed attempt.
 - `carry-over.ts` — `decideCarryOver(prev, next, nextText)`.
-- `progress.ts` — classify + count values.
-- `types.ts` — version status (domain state).
+- `progress.ts` — `countProgress`: pending / approved / corrected / carried-over counts.
+- `types.ts` — version status, review action, review state, and `reviewState(latestReview)`.
 
 Not in core: Prisma queries (`db`), HTTP + enqueue (`api`), BullMQ, LLM client, PDF parsing, reconciler (`worker`), DTOs and queue contract (`contracts`). Core is not a utils dump: domain rules only.
 
@@ -58,4 +77,4 @@ Not in core: Prisma queries (`db`), HTTP + enqueue (`api`), BullMQ, LLM client, 
 
 ## Schema
 
-`packages/db/prisma/schema.prisma`. documents → document_versions (status, pdf, parsed_text, lease, claim_token, attempts) → extraction_attempts (prompt, raw response) / extracted_values (UNIQUE version+field) → reviews (append-only, `carried_from_review_id`).
+`packages/db/prisma/schema.prisma`. documents → document_versions (status, pdf, parsed_text, lease, claim_token, attempts, last_error) → extraction_attempts (model, prompt, raw response, error) / extracted_values (value, source_text, currency, evidence + offsets, gap_reason + gap_detail; UNIQUE version+field) → reviews (append-only, ordered by `seq`; corrected value + currency, note, `carried_from_review_id`).

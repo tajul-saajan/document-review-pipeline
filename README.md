@@ -105,7 +105,15 @@ documents 1─* document_versions 1─* extracted_values 1─* reviews ─ carri
 - **`reviews`**: **append-only annotations**. A correction sits beside the extracted value, never
   overwrites it, so the model's reading stays as provenance. The latest review (highest `seq`) is
   in force. A carried review is a new row on the new value, pointing at its source review.
-- **`extraction_attempts`**: model, prompt, raw response and error for every run.
+- **`extraction_attempts`**: model, prompt, raw response and error for every run. To inspect
+  them (the latest attempt's prompt and Claude's full response):
+
+  ```sh
+  docker compose exec postgres psql -U lomi -d lomi -c \
+    "SELECT d.title, v.version_no, a.outcome, a.error, a.prompt, jsonb_pretty(a.raw_response)
+     FROM extraction_attempts a JOIN document_versions v ON v.id = a.version_id
+     JOIN documents d ON d.id = v.document_id ORDER BY a.started_at DESC LIMIT 1"
+  ```
 
 Nothing is deleted; earlier versions stay queryable (`GET /documents/:id?version=1`).
 
@@ -160,6 +168,11 @@ Scenarios that change no status:
 | `docker compose restart`     | Worker finishes in-flight jobs first (60s grace period)                      |
 | Worker killed                | Recovery takes at worst lease + reconcile interval ≈ 40s                     |
 | A newer version is uploaded  | An `extracted` or `failed` older version stays as it is, viewable read-only  |
+| Postgres down                | API requests fail with 500; an upload stores nothing, so it's simply retried. A job delivered meanwhile fails its claim and is dropped; the version is untouched and the reconciler re-enqueues it once Postgres is back |
+| Postgres down mid-extraction | The result can't be saved and the job ends; the version stays `extracting` until its lease expires, then it's reclaimed and re-run (one more LLM call) |
+
+Once started, the API and worker keep running while Postgres or Redis is down, and recover
+without a restart.
 
 ## Evidence and "unchanged"
 
