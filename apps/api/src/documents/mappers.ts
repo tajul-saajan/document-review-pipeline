@@ -4,15 +4,19 @@ import type { ExtractedValue, Review } from "@lomi/db";
 
 type ValueRow = ExtractedValue & { reviews: Review[] };
 
-export function toReviewDto(review: Review | undefined): ReviewDto | null {
-  if (!review) return null;
+export function reviewDto(review: Review): ReviewDto {
   return {
     action: review.action,
     correctedValue: review.correctedValue,
+    correctedCurrency: review.correctedCurrency,
     note: review.note,
     createdAt: review.createdAt.toISOString(),
     carriedOver: review.carriedFromReviewId !== null,
   };
+}
+
+export function toReviewDto(review: Review | undefined): ReviewDto | null {
+  return review ? reviewDto(review) : null;
 }
 
 export function toPreviousDto(

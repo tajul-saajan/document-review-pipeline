@@ -577,6 +577,7 @@ describe("GET /documents/:id — previous version beside each value", () => {
       review: {
         action: "correct",
         correctedValue: "5230.30",
+        correctedCurrency: null,
         note: "rounding",
         createdAt: minutesAfter(T0, 1).toISOString(),
         carriedOver: false,
@@ -805,7 +806,7 @@ describe("GET /documents/:id — response shape", () => {
       ].sort(),
     );
     expect(Object.keys(valueOf(body, "due_date").previous!.review!).sort()).toEqual(
-      ["action", "correctedValue", "note", "createdAt", "carriedOver"].sort(),
+      ["action", "correctedValue", "correctedCurrency", "note", "createdAt", "carriedOver"].sort(),
     );
   });
 });

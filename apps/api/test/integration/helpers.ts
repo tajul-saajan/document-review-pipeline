@@ -9,6 +9,9 @@ import { DocumentController } from "../../src/documents/controller.js";
 import { DocumentRepository } from "../../src/documents/repository.js";
 import { DocumentService } from "../../src/documents/service.js";
 import type { JobQueue } from "../../src/queue.js";
+import { ValueController } from "../../src/values/controller.js";
+import { ValueRepository } from "../../src/values/repository.js";
+import { ValueService } from "../../src/values/service.js";
 
 export const noopQueue: JobQueue = { enqueue: async () => true };
 
@@ -21,7 +24,8 @@ export function buildApp(
     new DocumentService(new DocumentRepository(prisma), queue),
     { maxUploadBytes },
   );
-  return createApp({ documents });
+  const values = new ValueController(new ValueService(new ValueRepository(prisma)));
+  return createApp({ documents, values });
 }
 
 export interface DocumentSeed {
