@@ -41,6 +41,12 @@ export class ExtractionService {
         throw new Error(`Unknown document type "${document.type}".`);
       }
       parsedText = await this.parsePdf(pdf);
+      // A scanned PDF has no text layer. Without this check the LLM would be paid to report
+      // every field not found, and the version would look extracted with all gaps, hiding the
+      // real reason.
+      if (parsedText.trim() === "") {
+        throw new Error("The PDF has no extractable text (a scanned image?). OCR isn't supported.");
+      }
       llm = await this.extractor.extract(document.type, parsedText);
       const values = toExtractedValues(document.type, parsedText, llm.output).map((value) => ({
         id: randomUUID(),

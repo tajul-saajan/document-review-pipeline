@@ -124,6 +124,25 @@ describe("ExtractionService.process", () => {
     );
   });
 
+  it("fails a PDF with no text (e.g. a scan) without calling the LLM", async () => {
+    const { service, repository, extractor } = setup({ parse: async () => " \n\t " });
+
+    expect(await service.process(VERSION_ID)).toBe("failed");
+    expect(extractor.extract).not.toHaveBeenCalled();
+    expect(repository.createValues).not.toHaveBeenCalled();
+    expect(repository.markFailed).toHaveBeenCalledWith(
+      VERSION_ID,
+      TOKEN,
+      "The PDF has no extractable text (a scanned image?). OCR isn't supported.",
+      " \n\t ",
+      expect.anything(),
+    );
+    expect(repository.recordAttempt).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "failed" }),
+      expect.anything(),
+    );
+  });
+
   it("skips and records no attempt when the lease is lost at the success write", async () => {
     const { service, repository } = setup({ markExtracted: false });
 

@@ -219,7 +219,8 @@ re-review costs a click; a wrongly carried review is a silent error.
 
 ## Cut for time, and what's next
 
-Cut: auth and multiple reviewers, OCR, chunking long documents, pagination/search,
+Cut: auth and multiple reviewers, OCR (a PDF with no text layer fails with "no extractable text"
+rather than calling the LLM), chunking long documents, pagination/search,
 observability, CI and deployment, editing/deleting documents, browser/E2E tests (UI logic sits in
 tested helpers; behaviour is covered by API integration tests), hardened container images.
 
@@ -228,8 +229,9 @@ identity and a conflict check on concurrent reviews; a defence against wrong-fie
 (below); treating a dropped database connection mid-extraction as transient (let the lease reclaim
 it instead of marking the version `failed`, so a whole-stack restart recovers on its own); allowing
 review of the latest extracted version when every newer one failed; ignoring an upload identical to
-the newest version (compare bytes under the existing document lock); structured logs and extraction
-metrics.
+the newest version (compare bytes under the existing document lock); a deadline per extraction run
+(the lease is renewed for as long as the run is pending, so a parse that never settles would keep
+its version `extracting`); structured logs and extraction metrics.
 
 ## At 10,000 documents
 
