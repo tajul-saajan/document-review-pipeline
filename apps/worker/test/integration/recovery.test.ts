@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { EXTRACTION_QUEUE, type ExtractionJob, extractionJobOptions } from "@lomi/contracts";
-import type { PrismaClient } from "@lomi/db";
+import { Prisma, type PrismaClient } from "@lomi/db";
 import { createTestPrisma, createTestRedis, resetDatabase, waitFor } from "@lomi/testing";
 import { Queue, Worker } from "bullmq";
 import type { Redis } from "ioredis";
@@ -217,6 +217,58 @@ describe("recovery after a worker is killed mid-extraction (Redis intact)", () =
     const version = await getVersion(prisma, versionId);
     expect(version.parsedText).toBe("recovered text");
     expect(version.attempts).toBe(2);
+    const attempts = await getAttempts(prisma, versionId);
+    expect(attempts.map(({ outcome }) => outcome)).toEqual(["succeeded"]);
+  });
+});
+
+// Postgres dropping the connection mid-run, as a whole-stack restart does. The drop is simulated at
+// the success write with the error Prisma raises for it (verified against a real server:
+// PrismaClientKnownRequestError P1017 inside a transaction); everything else is real.
+class ConnectionDroppingRepository extends ExtractionRepository {
+  private dropped = false;
+
+  override async markExtracted(...args: Parameters<ExtractionRepository["markExtracted"]>) {
+    if (!this.dropped) {
+      this.dropped = true;
+      throw new Prisma.PrismaClientKnownRequestError("Server has closed the connection.", {
+        code: "P1017",
+        clientVersion: "test",
+      });
+    }
+    return super.markExtracted(...args);
+  }
+}
+
+describe("recovery after Postgres drops the connection mid-extraction", () => {
+  it("leaves the version to its lease instead of failing it, and the reclaim extracts it", async () => {
+    const versionId = await seedVersion(prisma);
+    const interrupted = new ExtractionService(
+      prisma,
+      new ConnectionDroppingRepository(prisma),
+      async () => "parsed text",
+      noFieldsExtractor,
+      { leaseMs: LEASE_MS, maxAttempts: MAX_ATTEMPTS },
+    );
+
+    expect(await interrupted.process(versionId)).toBe("skipped");
+
+    // Not failed, nothing written: the version waits for its lease like a crashed run.
+    const waiting = await getVersion(prisma, versionId);
+    expect(waiting.status).toBe("extracting");
+    expect(waiting.attempts).toBe(1);
+    expect(waiting.lastError).toBeNull();
+    expect(await getAttempts(prisma, versionId)).toEqual([]);
+
+    // Lease expires; the reconciler reclaims it and a worker finishes it.
+    await expireLease(prisma, versionId);
+    await new Reconciler(repository, queue, MAX_ATTEMPTS).runOnce();
+    startWorker(async () => "recovered text");
+    await waitFor(async () => (await getVersion(prisma, versionId)).status === "extracted");
+
+    const done = await getVersion(prisma, versionId);
+    expect(done.attempts).toBe(2);
+    expect(done.parsedText).toBe("recovered text");
     const attempts = await getAttempts(prisma, versionId);
     expect(attempts.map(({ outcome }) => outcome)).toEqual(["succeeded"]);
   });

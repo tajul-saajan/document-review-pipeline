@@ -57,7 +57,7 @@ curl -F file=@fixtures/documents/invoice-001.v2.pdf localhost:3100/documents/doc
 docker compose kill worker && docker compose up -d worker
 
 # Lose Redis: nothing visible is lost, nothing stays stuck. A version mid-extraction during the
-# restart ends `failed` (Postgres restarts too) and is retried from the UI.
+# restart is reclaimed after its lease (~40s) and extracted.
 docker compose exec redis redis-cli FLUSHALL && docker compose restart
 
 # Two versions back to back: the first becomes `superseded`, the second is extracted.
@@ -180,7 +180,7 @@ Other scenarios:
 | ---------------------------- | ---------------------------------------------------------------------------- |
 | Same version delivered twice | Second claim matches nothing; `UNIQUE(version_id, field)` as backstop        |
 | `docker compose restart worker` | Worker finishes in-flight jobs first (60s grace period)                   |
-| `docker compose restart` (whole stack) | Postgres restarts under the draining worker, so an in-flight extraction ends visibly `failed` ("Server has closed the connection."); **Retry** completes it. Nothing is lost or stuck |
+| `docker compose restart` (whole stack) | Postgres restarts under the draining worker, so an in-flight run loses its connection. That isn't treated as a failure of the document: the version stays `extracting`, is reclaimed after its lease (~40s) and extracted, at the cost of one more LLM call. Nothing is lost or stuck |
 | Worker killed                | Recovery takes at worst lease + reconcile interval ≈ 40s                     |
 | A newer version is uploaded  | An `extracted` or `failed` older version stays as it is, viewable read-only  |
 | Postgres down                | API requests fail with 500; an upload stores nothing, so it's simply retried. A job delivered meanwhile fails its claim and is dropped; the version is untouched and the reconciler re-enqueues it once Postgres is back |
@@ -226,9 +226,7 @@ tested helpers; behaviour is covered by API integration tests), hardened contain
 
 Next: CI running the turbo pipeline plus a compose smoke test of the invoice v2 flow; reviewer
 identity and a conflict check on concurrent reviews; a defence against wrong-field attribution
-(below); treating a dropped database connection mid-extraction as transient (let the lease reclaim
-it instead of marking the version `failed`, so a whole-stack restart recovers on its own); allowing
-review of the latest extracted version when every newer one failed; ignoring an upload identical to
+(below); allowing review of the latest extracted version when every newer one failed; ignoring an upload identical to
 the newest version (compare bytes under the existing document lock); a deadline per extraction run
 (the lease is renewed for as long as the run is pending, so a parse that never settles would keep
 its version `extracting`); structured logs and extraction metrics.

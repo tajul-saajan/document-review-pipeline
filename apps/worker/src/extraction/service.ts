@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { decideCarryOver, isDocumentType, toExtractedValues } from "@lomi/core";
-import { AttemptOutcome, type PrismaClient } from "@lomi/db";
+import { AttemptOutcome, Prisma, type PrismaClient } from "@lomi/db";
 import { ZodError } from "zod";
 import { type DebugContext, type Extractor, ExtractionError, type LlmExtraction } from "./llm.js";
 import type { ExtractionRepository } from "./repository.js";
@@ -82,6 +82,13 @@ export class ExtractionService {
       return "extracted";
     } catch (err) {
       if (err instanceof LeaseLostError) return "skipped";
+      // Not a failure of this document: Postgres went away (e.g. a whole-stack restart). Marking
+      // the version failed would need a manual retry for nothing; leaving it lets the lease
+      // expire and the reconciler reclaim it. The attempt cap still bounds repeated drops.
+      if (isDatabaseUnavailable(err)) {
+        console.warn(`database unavailable during version ${versionId}; leaving it to the lease`);
+        return "skipped";
+      }
       return await this.recordFailure(versionId, claimToken, startedAt, err, parsedText, llm);
     } finally {
       stopRenewing();
@@ -139,6 +146,22 @@ export class ExtractionService {
       throw err;
     }
   }
+}
+
+// Prisma errors meaning the database was unreachable or the connection went away; nothing about
+// the document itself. P2028 (transaction API error) is deliberately not here: it is also raised
+// for our own transaction timeouts, which are real failures.
+const CONNECTION_LOST_CODES = new Set([
+  "P1001", // can't reach the database server
+  "P1002", // reached it, but timed out
+  "P1008", // operations timed out
+  "P1017", // server closed the connection (verified: a dropped connection mid-transaction)
+  "P2024", // timed out waiting for a connection from the pool
+]);
+
+export function isDatabaseUnavailable(err: unknown): boolean {
+  if (err instanceof Prisma.PrismaClientInitializationError) return true;
+  return err instanceof Prisma.PrismaClientKnownRequestError && CONNECTION_LOST_CODES.has(err.code);
 }
 
 function describe(cause: unknown): string {

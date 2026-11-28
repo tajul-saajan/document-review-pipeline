@@ -1,8 +1,8 @@
-import type { PrismaClient } from "@lomi/db";
+import { Prisma, type PrismaClient } from "@lomi/db";
 import { describe, expect, it, vi } from "vitest";
 import { ExtractionError, type LlmExtraction } from "../../src/extraction/llm.js";
 import type { ExtractionRepository } from "../../src/extraction/repository.js";
-import { ExtractionService } from "../../src/extraction/service.js";
+import { ExtractionService, isDatabaseUnavailable } from "../../src/extraction/service.js";
 
 // Branching only. Claims, fencing and transactions against a real database are covered in
 // test/integration; every repository method mocked here is exercised there.
@@ -245,5 +245,55 @@ describe("ExtractionService.process — LLM step", () => {
       undefined,
       expect.anything(),
     );
+  });
+});
+
+// As Prisma throws it when Postgres drops the connection mid-transaction (verified against a real
+// server: PrismaClientKnownRequestError, code P1017, this message).
+function prismaError(code: string, message = "Server has closed the connection.") {
+  return new Prisma.PrismaClientKnownRequestError(message, { code, clientVersion: "test" });
+}
+
+describe("ExtractionService.process — database unavailable", () => {
+  it("leaves the version to its lease, recording no failure, when the connection drops", async () => {
+    const { service, repository } = setup();
+    repository.markExtracted.mockRejectedValueOnce(prismaError("P1017"));
+
+    expect(await service.process(VERSION_ID)).toBe("skipped");
+    expect(repository.markFailed).not.toHaveBeenCalled();
+    expect(repository.recordAttempt).not.toHaveBeenCalled();
+  });
+
+  it("still records a real database error as a failure", async () => {
+    const { service, repository } = setup();
+    repository.markExtracted.mockRejectedValueOnce(
+      prismaError("P2002", "Unique constraint failed on the fields: (`version_id`,`field`)"),
+    );
+
+    expect(await service.process(VERSION_ID)).toBe("failed");
+    expect(repository.markFailed).toHaveBeenCalled();
+  });
+});
+
+describe("isDatabaseUnavailable", () => {
+  it.each(["P1001", "P1002", "P1008", "P1017", "P2024"])("is true for %s", (code) => {
+    expect(isDatabaseUnavailable(prismaError(code))).toBe(true);
+  });
+
+  it("is true when Prisma can't connect at all", () => {
+    expect(
+      isDatabaseUnavailable(
+        new Prisma.PrismaClientInitializationError("Can't reach database server", "test"),
+      ),
+    ).toBe(true);
+  });
+
+  it.each(["P2002", "P2025", "P2028"])("is false for %s, a real failure", (code) => {
+    expect(isDatabaseUnavailable(prismaError(code, "something else"))).toBe(false);
+  });
+
+  it("is false for errors that aren't Prisma's", () => {
+    expect(isDatabaseUnavailable(new Error("Server has closed the connection."))).toBe(false);
+    expect(isDatabaseUnavailable("P1017")).toBe(false);
   });
 });
