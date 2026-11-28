@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# Shared helpers for the smoke scenarios in this directory. Sourced, not run.
+# Each scenario script runs against the running compose stack with real Claude calls (~$0.02 per
+# extraction). Needs docker compose, curl and jq.
+
+set -uo pipefail
+
+# Scenarios use repo-relative fixture paths, so always run from the repo root.
+cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
+
+API="${API_URL:-http://localhost:3100}"
+WEB="${WEB_URL:-http://localhost:5173}"
+INVOICE=fixtures/documents/invoice-001.pdf
+INVOICE_V2=fixtures/documents/invoice-001.v2.pdf
+FAILURES=0
+
+bold() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
+info() { printf '   %s\n' "$*"; }
+pass() { printf '   \033[32mPASS\033[0m %s\n' "$*"; }
+fail() {
+  printf '   \033[31mFAIL\033[0m %s\n' "$*"
+  FAILURES=$((FAILURES + 1))
+}
+check() { if [ "$1" = "$2" ]; then pass "$3 ($1)"; else fail "$3: expected '$2', got '$1'"; fi; }
+
+# Prints the summary line and exits non-zero if any check failed.
+finish() {
+  echo
+  if [ "$FAILURES" -eq 0 ]; then
+    printf '\033[32mAll checks passed.\033[0m\n'
+  else
+    printf '\033[31m%s check(s) failed.\033[0m\n' "$FAILURES"
+    exit 1
+  fi
+}
+
+sql() { docker compose exec -T postgres psql -U "${POSTGRES_USER:-lomi}" -d "${POSTGRES_DB:-lomi}" -At -c "$1" 2>/dev/null; }
+now() { date +%s; }
+since() { echo "$(($(now) - $1))s"; }
+
+status() { curl -s "$API/documents/$1/progress" | jq -r '.status // empty'; }
+
+# Uploads a new document (type, file, title); prints its id.
+upload() { curl -s --form-string "type=$1" --form-string "title=$3" -F "file=@$2" "$API/documents" | jq -r .id; }
+# Uploads a new version (document id, file); prints the HTTP status.
+new_version() { curl -s -o /dev/null -w '%{http_code}' -F "file=@$2" "$API/documents/$1/versions"; }
+retry() { curl -s -o /dev/null -w '%{http_code}' -X POST "$API/documents/$1/retry"; }
+last_error() { curl -s "$API/documents/$1" | jq -r .version.lastError; }
+
+# Waits until the document's current version reaches one of the given statuses (regex).
+wait_for() {
+  local id=$1 want=$2 timeout=${3:-120} start st
+  start=$(now)
+  while [ $(($(now) - start)) -lt "$timeout" ]; do
+    st=$(status "$id")
+    if [[ "$st" =~ ^($want)$ ]]; then
+      echo "$st"
+      return 0
+    fi
+    sleep 0.2
+  done
+  echo "timeout($(status "$id"))"
+  return 1
+}
+
+# Uploads an invoice and returns once its extraction has started, so the next step lands mid-run.
+upload_and_catch_extracting() {
+  local id
+  id=$(upload invoice "$INVOICE" "$1")
+  if ! wait_for "$id" "extracting" 30 >/dev/null; then
+    echo "never saw $id extracting (status: $(status "$id")); is the worker running?" >&2
+    return 1
+  fi
+  echo "$id"
+}
+
+version_row() { sql "SELECT status||' attempts='||attempts FROM document_versions WHERE document_id='$1' ORDER BY version_no DESC LIMIT 1"; }
+
+# Follows the latest version's status/attempts in Postgres until it settles, printing changes.
+# Sets LAST_STATUS (extracted | failed | timeout).
+LAST_STATUS=""
+follow() {
+  local id=$1 start=$2 timeout=${3:-180} row prev=""
+  LAST_STATUS=timeout
+  while [ $(($(now) - start)) -lt "$timeout" ]; do
+    row=$(version_row "$id")
+    if [ -n "$row" ] && [ "$row" != "$prev" ]; then
+      info "t+$(since "$start") $row"
+      prev=$row
+    fi
+    case "$row" in extracted* | failed*)
+      LAST_STATUS=${row%% *}
+      return 0
+      ;;
+    esac
+    sleep 0.5
+  done
+}
+
+totals() {
+  sql "SELECT (SELECT count(*) FROM documents)||' docs, '||(SELECT count(*) FROM document_versions)||' versions, '||(SELECT count(*) FROM extracted_values)||' values, '||(SELECT count(*) FROM reviews)||' reviews'"
+}
+
+attempt_count() {
+  sql "SELECT count(*) FROM extraction_attempts a JOIN document_versions v ON v.id=a.version_id WHERE v.document_id='$1'${2:+ AND a.outcome='$2'}"
+}
