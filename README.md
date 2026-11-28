@@ -84,7 +84,9 @@ pnpm turbo run build typecheck lint test   # tests start their own Postgres/Redi
 pnpm --filter @lomi/web dev                # UI on :5173 against the API on :3100
 ```
 
-Pre-commit runs Prettier + ESLint; pre-push runs `typecheck` and `test`.
+Pre-commit runs Prettier + ESLint; pre-push runs `typecheck` and `test`. CI
+(`.github/workflows/ci.yml`) runs the format check and the full turbo pipeline on every push and
+pull request to `main`, and builds the compose images in parallel.
 
 ## Monorepo layout
 
@@ -228,16 +230,17 @@ re-review costs a click; a wrongly carried review is a silent error.
 ## Cut for time, and what's next
 
 Cut: auth and multiple reviewers, OCR (a PDF with no text layer fails with "no extractable text"
-rather than calling the LLM), chunking long documents, pagination/search,
-observability, CI and deployment, editing/deleting documents, browser/E2E tests (UI logic sits in
-tested helpers; behaviour is covered by API integration tests), hardened container images.
+rather than calling the LLM), chunking long documents, pagination/search, observability,
+deployment, editing/deleting documents, browser/E2E tests (UI logic sits in tested helpers;
+behaviour is covered by API integration tests), hardened container images.
 
-Next: CI running the turbo pipeline plus a compose smoke test of the invoice v2 flow; reviewer
-identity and a conflict check on concurrent reviews; a defence against wrong-field attribution
-(below); allowing review of the latest extracted version when every newer one failed; ignoring an upload identical to
-the newest version (compare bytes under the existing document lock); a deadline per extraction run
-(the lease is renewed for as long as the run is pending, so a parse that never settles would keep
-its version `extracting`); structured logs and extraction metrics.
+Next: running `scripts/smoke` in CI against a compose stack (needs an API key secret and a budget);
+reviewer identity and a conflict check on concurrent reviews; a defence against wrong-field
+attribution (below); allowing review of the latest extracted version when every newer one failed;
+ignoring an upload identical to the newest version (compare bytes under the existing document
+lock); a deadline per extraction run (the lease is renewed for as long as the run is pending, so a
+parse that never settles would keep its version `extracting`); structured logs and extraction
+metrics.
 
 ## At 10,000 documents
 
