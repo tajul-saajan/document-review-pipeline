@@ -227,7 +227,8 @@ Next: CI running the turbo pipeline plus a compose smoke test of the invoice v2 
 identity and a conflict check on concurrent reviews; a defence against wrong-field attribution
 (below); treating a dropped database connection mid-extraction as transient (let the lease reclaim
 it instead of marking the version `failed`, so a whole-stack restart recovers on its own); allowing
-review of the latest extracted version when every newer one failed; structured logs and extraction
+review of the latest extracted version when every newer one failed; ignoring an upload identical to
+the newest version (compare bytes under the existing document lock); structured logs and extraction
 metrics.
 
 ## At 10,000 documents
@@ -255,3 +256,8 @@ metrics.
 - **Only the newest version is reviewable**, once it's extracted. If it fails (e.g. a corrupt
   upload), older versions stay read-only until a retry succeeds or a new version is uploaded.
   Nothing is lost, but review waits.
+- **Every upload is a new version**, even with identical content. The UI prevents a double submit
+  (the upload button is disabled while a request is in flight and the file is cleared after it),
+  but an API client sending the same upload twice gets two versions, the first one `superseded`.
+  No values are duplicated, and an identical version carries over every reviewed value the model
+  reads the same way again.
