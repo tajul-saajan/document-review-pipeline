@@ -8,6 +8,12 @@ The brief: [`docs/assignment.md`](docs/assignment.md). Every decision with its a
 [`docs/decisions.md`](docs/decisions.md). Sequence diagrams for upload, extraction, review, new
 versions and recovery: [`docs/flows.md`](docs/flows.md).
 
+The Claude Code session that built this is in a
+[public gist](https://gist.github.com/tajul-saajan/e5881ed4f90a64391dc16fd1f3b7a6c1) (one JSONL
+file, about 32 MB, so GitHub only offers it as **Raw**). The submission links a Google Drive copy
+because uploading through GitHub's web UI kept failing; the gist was created afterwards with the
+`gh` CLI.
+
 ## Run it
 
 Needs Docker and an Anthropic API key:
