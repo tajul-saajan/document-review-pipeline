@@ -8,8 +8,21 @@ set -uo pipefail
 # Scenarios use repo-relative fixture paths, so always run from the repo root.
 cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
 
-API="${API_URL:-http://localhost:3100}"
-WEB="${WEB_URL:-http://localhost:5173}"
+for tool in docker curl jq; do
+  command -v "$tool" >/dev/null || {
+    echo "smoke: '$tool' is required" >&2
+    exit 2
+  }
+done
+
+# The published ports come from compose, so host-port overrides in .env are respected.
+published() { docker compose port "$1" "$2" 2>/dev/null | sed 's/^0\.0\.0\.0/localhost/'; }
+API="${API_URL:-http://$(published api 3000)}"
+WEB="${WEB_URL:-http://$(published web 8080)}"
+if ! curl -sf -o /dev/null "$API/documents"; then
+  echo "smoke: the API isn't answering at $API — is the stack up? (docker compose up -d)" >&2
+  [ "$(basename "$0")" = fresh-stack.sh ] || exit 2
+fi
 INVOICE=fixtures/documents/invoice-001.pdf
 INVOICE_V2=fixtures/documents/invoice-001.v2.pdf
 FAILURES=0
@@ -34,7 +47,8 @@ finish() {
   fi
 }
 
-sql() { docker compose exec -T postgres psql -U "${POSTGRES_USER:-lomi}" -d "${POSTGRES_DB:-lomi}" -At -c "$1" 2>/dev/null; }
+# Uses the Postgres container's own credentials, whatever .env set them to.
+sql() { docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -c "$1"' _ "$1" 2>/dev/null; }
 now() { date +%s; }
 since() { echo "$(($(now) - $1))s"; }
 
@@ -61,6 +75,17 @@ wait_for() {
   done
   echo "timeout($(status "$id"))"
   return 1
+}
+
+# Stops the scenario early when its setup extraction didn't succeed, rather than failing later
+# checks with a confusing message.
+require_extracted() {
+  local st
+  st=$(wait_for "$1" "extracted|failed" 120)
+  if [ "$st" != extracted ]; then
+    fail "setup: $2 ended '$st' ($(last_error "$1"))"
+    finish
+  fi
 }
 
 # Uploads an invoice and returns once its extraction has started, so the next step lands mid-run.

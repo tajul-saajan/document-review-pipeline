@@ -5,7 +5,7 @@ source "$(dirname "$0")/lib.sh"
 
 bold "3. Invoice v2: only the changed values need review"
 id=$(upload invoice "$INVOICE" "Smoke: carry-over")
-wait_for "$id" "extracted|failed" 120 >/dev/null
+require_extracted "$id" "v1"
 for v in $(curl -s "$API/documents/$id" | jq -r '.values[].id'); do
   curl -s -o /dev/null -H 'Content-Type: application/json' -d '{"action":"approve"}' "$API/values/$v/review"
 done

@@ -5,7 +5,7 @@ source "$(dirname "$0")/lib.sh"
 
 bold "5. New version while the previous one is extracting"
 id=$(upload invoice "$INVOICE" "Smoke: supersede")
-wait_for "$id" "extracted|failed" 120 >/dev/null
+require_extracted "$id" "v1"
 check "$(new_version "$id" "$INVOICE")" 201 "v2 uploaded"
 wait_for "$id" "extracting" 30 >/dev/null && info "v2 is extracting"
 start=$(now)

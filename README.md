@@ -49,20 +49,23 @@ If the key is the problem, the document shows `failed` with the API's reason and
 
 ### Try the failure modes
 
-Run these after the walkthrough (they add versions to the invoice); URLs assume default ports.
+`scripts/smoke/` replays each scenario against the running stack, catching the extraction mid-run
+where the timing matters, and prints what it expected, what happened (with timings) and
+PASS/FAIL. Each uploads its own documents and calls Claude for real (~$0.02 per extraction). Needs
+`jq`; run from anywhere, with the stack up.
 
 ```sh
-# Kill the worker mid-extraction: upload, then kill within ~2s. The version is reclaimed (≤ ~40s).
-curl -F file=@fixtures/documents/invoice-001.v2.pdf localhost:3100/documents/doc-invoice-001/versions
-docker compose kill worker && docker compose up -d worker
-
-# Lose Redis: nothing visible is lost, nothing stays stuck. A version mid-extraction during the
-# restart is reclaimed after its lease (~40s) and extracted.
-docker compose exec redis redis-cli FLUSHALL && docker compose restart
-
-# Two versions back to back: the first becomes `superseded`, the second is extracted.
-for i in 1 2; do curl -F file=@fixtures/documents/invoice-001.v2.pdf \
-  localhost:3100/documents/doc-invoice-001/versions; done
+scripts/smoke/all.sh                # everything below except the clean start and the bad key, ~4 min
+scripts/smoke/upload-is-instant.sh  # POST /documents returns before extraction (~0.03s)
+scripts/smoke/carry-over.sh         # invoice v2: exactly due_date + total_amount pending, 3 carried
+scripts/smoke/supersede.sh          # new version while the previous extracts: old one superseded
+scripts/smoke/kill-worker.sh        # kill the worker mid-extraction: reclaimed and extracted ≤ ~40s
+scripts/smoke/restart-stack.sh      # docker compose restart mid-extraction: recovers on its own
+scripts/smoke/flush-redis.sh        # FLUSHALL + restart: nothing lost, nothing stuck
+scripts/smoke/bad-key.sh            # invalid API key: visibly failed with the reason (.env untouched)
+scripts/smoke/retry-race.sh <docId> # two retries at once on a failed document: one 202, one 409
+scripts/smoke/no-duplicates.sh      # Postgres: no duplicate values, nothing extracted twice or stuck
+CONFIRM=yes scripts/smoke/fresh-stack.sh  # WIPES local data: down -v, up --build, seed, extract
 ```
 
 A failed extraction has a **Retry** button (`POST /documents/:id/retry`). Endpoints live in

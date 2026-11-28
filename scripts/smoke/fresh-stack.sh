@@ -19,6 +19,9 @@ if ! docker compose up --build -d >/dev/null 2>&1; then
   finish
 fi
 info "stack up after $(since "$start")"
+# The stack may have been down when lib.sh looked the ports up.
+API="${API_URL:-http://$(published api 3000)}"
+WEB="${WEB_URL:-http://$(published web 8080)}"
 docker compose logs setup 2>&1 | grep -E "migrations have been|seeded" | sed 's/^/   /'
 for id in doc-invoice-001 doc-lease-001 doc-report-001; do
   check "$(wait_for "$id" "extracted|failed" 120)" extracted "$id extracted"

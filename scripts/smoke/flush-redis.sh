@@ -15,14 +15,14 @@ info "Redis keys after FLUSHALL: $(docker compose exec -T redis redis-cli DBSIZE
 start=$(now)
 docker compose restart >/dev/null 2>&1
 follow "$id" "$start" 180
-# The stack restart takes Postgres down too: the run is either reclaimed after its lease, or ends
-# failed and is retried here.
+# The stack restart takes Postgres down too; the run must recover on its own (reclaimed after its
+# lease). Ending failed is a regression, retried here only to leave the data clean.
 if [ "$LAST_STATUS" = failed ]; then
-  info "interrupted version failed (stack restart); retrying"
+  fail "interrupted version ended failed instead of recovering: $(last_error "$id")"
   retry "$id" >/dev/null
   wait_for "$id" "extracted|failed" 120 >/dev/null
 fi
-check "$(status "$id")" extracted "interrupted document completed"
+check "$(status "$id")" extracted "interrupted document completed on its own"
 
 sleep 2
 after=$(totals)
