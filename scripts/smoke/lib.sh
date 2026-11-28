@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shared helpers for the smoke scenarios in this directory. Sourced, not run.
 # Each scenario script runs against the running compose stack with real Claude calls (~$0.02 per
-# extraction). Needs docker compose, curl and jq.
+# extraction). Needs docker compose v2, curl and jq (column optional, for aligned tables).
 
 set -uo pipefail
 
@@ -16,7 +16,7 @@ for tool in docker curl jq; do
 done
 
 # The published ports come from compose, so host-port overrides in .env are respected.
-published() { docker compose port "$1" "$2" 2>/dev/null | sed 's/^0\.0\.0\.0/localhost/'; }
+published() { docker compose port "$1" "$2" 2>/dev/null | sed -E 's/^(0\.0\.0\.0|\[::\])/localhost/'; }
 API="${API_URL:-http://$(published api 3000)}"
 WEB="${WEB_URL:-http://$(published web 8080)}"
 if ! curl -sf -o /dev/null "$API/documents"; then
@@ -93,11 +93,41 @@ upload_and_catch_extracting() {
   local id
   id=$(upload invoice "$INVOICE" "$1")
   if ! wait_for "$id" "extracting" 30 >/dev/null; then
-    echo "never saw $id extracting (status: $(status "$id")); is the worker running?" >&2
+    local st
+    st=$(status "$id")
+    case "$st" in
+      failed) echo "never saw $id extracting: it failed straight away ($(last_error "$id"))" >&2 ;;
+      extracted) echo "never saw $id extracting: it finished too fast to catch; run it again" >&2 ;;
+      *) echo "never saw $id extracting (status: $st); is the worker running?" >&2 ;;
+    esac
     return 1
   fi
   echo "$id"
 }
+
+version_id() { sql "SELECT id FROM document_versions WHERE document_id='$1' AND version_no=$2"; }
+attempts_of() { sql "SELECT attempts FROM document_versions WHERE document_id='$1' ORDER BY version_no DESC LIMIT 1"; }
+
+# Waits until the worker logs a line containing the given text.
+wait_for_log() {
+  local text=$1 timeout=${2:-90} start
+  start=$(now)
+  while [ $(($(now) - start)) -lt "$timeout" ]; do
+    docker compose logs worker 2>/dev/null | grep -qF "$text" && return 0
+    sleep 1
+  done
+  return 1
+}
+
+# For scenarios that stop or reconfigure the worker: however the script ends (finished, Ctrl-C,
+# terminal closed), the worker is brought back as compose defines it.
+restore_worker_on_exit() {
+  trap 'docker compose up -d worker >/dev/null 2>&1' EXIT
+  trap 'exit 130' INT TERM HUP
+}
+
+# Tab-separated rows → aligned columns when `column` is installed, as-is otherwise.
+table() { if command -v column >/dev/null; then column -t -s $'\t'; else cat; fi; }
 
 version_row() { sql "SELECT status||' attempts='||attempts FROM document_versions WHERE document_id='$1' ORDER BY version_no DESC LIMIT 1"; }
 

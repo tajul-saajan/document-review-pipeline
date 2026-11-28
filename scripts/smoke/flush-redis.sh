@@ -1,9 +1,22 @@
 #!/usr/bin/env bash
-# 8. Redis FLUSHALL mid-extraction, then restart the stack: nothing that existed is lost and
-# nothing is left stuck in queued/extracting.
+# 8. Redis FLUSHALL loses nothing and leaves nothing stuck, because Postgres is the record:
+#   A. a version still queued, whose job existed only in Redis, is re-enqueued by the reconciler;
+#   B. a version mid-extraction during FLUSHALL + a stack restart recovers on its own.
+# If interrupted mid-restart, bring the stack back with `docker compose up -d`.
 source "$(dirname "$0")/lib.sh"
+restore_worker_on_exit
 
-bold "8. Redis FLUSHALL mid-extraction + restart → nothing lost, nothing stuck"
+bold "8A. Redis FLUSHALL while a version is queued → re-enqueued from Postgres"
+docker compose stop worker >/dev/null 2>&1
+queued=$(upload invoice "$INVOICE" "Smoke: flush (queued)")
+check "$(status "$queued")" queued "uploaded with the worker stopped: its job is only in Redis"
+docker compose exec -T redis redis-cli FLUSHALL >/dev/null
+check "$(docker compose exec -T redis redis-cli DBSIZE | tr -d '\r')" 0 "Redis empty after FLUSHALL"
+start=$(now)
+docker compose start worker >/dev/null 2>&1
+check "$(wait_for "$queued" "extracted|failed" 120)" extracted "extracted after t+$(since "$start") (reconciler re-enqueued it)"
+
+bold "8B. Redis FLUSHALL mid-extraction + stack restart → nothing lost, nothing stuck"
 if ! id=$(upload_and_catch_extracting "Smoke: flush"); then
   fail "could not catch it mid-extraction"
   finish
@@ -30,6 +43,7 @@ info "after:  $after"
 check "$(sql "SELECT count(*) FROM document_versions WHERE status IN ('queued','extracting')")" 0 \
   "nothing stuck in queued/extracting"
 # Everything that existed before is still there; only the interrupted document gained values.
+# Counts the whole database, so don't upload anything else while this runs.
 gained=$(sql "SELECT count(*) FROM extracted_values x JOIN document_versions v ON v.id=x.version_id WHERE v.document_id='$id'")
 check "$after" "$(awk -v g="$gained" '{ $5 = $5 + g; print }' <<<"$before")" \
   "same documents, versions and reviews; values +$gained from the interrupted document"

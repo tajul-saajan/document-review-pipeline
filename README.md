@@ -52,21 +52,26 @@ If the key is the problem, the document shows `failed` with the API's reason and
 `scripts/smoke/` replays each scenario against the running stack, catching the extraction mid-run
 where the timing matters, and prints what it expected, what happened (with timings) and
 PASS/FAIL. Each uploads its own documents and calls Claude for real (~$0.02 per extraction). Needs
-`jq`; run from anywhere, with the stack up.
+docker compose v2, `curl` and `jq` (`column` optional); run from anywhere, with the stack up, and
+don't upload anything else meanwhile (some checks count the whole database).
 
 ```sh
-scripts/smoke/all.sh                # everything below except the clean start and the bad key, ~4 min
+scripts/smoke/all.sh                # everything below except the clean start, bad key and retry race; 3–5 min
 scripts/smoke/upload-is-instant.sh  # POST /documents returns before extraction (~0.03s)
 scripts/smoke/carry-over.sh         # invoice v2: exactly due_date + total_amount pending, 3 carried
-scripts/smoke/supersede.sh          # new version while the previous extracts: old one superseded
+scripts/smoke/supersede.sh          # new version while the previous extracts: old run fenced out, superseded
+scripts/smoke/no-text-pdf.sh        # parse failure (PDF with no text): visibly failed, retryable, no LLM call
 scripts/smoke/kill-worker.sh        # kill the worker mid-extraction: reclaimed and extracted ≤ ~40s
 scripts/smoke/restart-stack.sh      # docker compose restart mid-extraction: recovers on its own
-scripts/smoke/flush-redis.sh        # FLUSHALL + restart: nothing lost, nothing stuck
+scripts/smoke/flush-redis.sh        # FLUSHALL with a queued job, then mid-extraction + restart: nothing lost
 scripts/smoke/bad-key.sh            # invalid API key: visibly failed with the reason (.env untouched)
 scripts/smoke/retry-race.sh <docId> # two retries at once on a failed document: one 202, one 409
-scripts/smoke/no-duplicates.sh      # Postgres: no duplicate values, nothing extracted twice or stuck
+scripts/smoke/no-duplicates.sh      # audit: nothing extracted twice, no orphan values, nothing stuck
 CONFIRM=yes scripts/smoke/fresh-stack.sh  # WIPES local data: down -v, up --build, seed, extract
 ```
+
+Scripts that stop or reconfigure the worker restore it however they end. If one that restarts the
+stack is interrupted, bring it back with `docker compose up -d`.
 
 A failed extraction has a **Retry** button (`POST /documents/:id/retry`). Endpoints live in
 `apps/api/src/*/controller.ts`.

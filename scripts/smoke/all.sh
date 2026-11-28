@@ -5,7 +5,7 @@
 cd "$(dirname "$0")" || exit 1
 
 failed=()
-for scenario in upload-is-instant carry-over supersede kill-worker restart-stack flush-redis no-duplicates; do
+for scenario in upload-is-instant carry-over supersede no-text-pdf kill-worker restart-stack flush-redis no-duplicates; do
   ./"$scenario".sh || failed+=("$scenario")
 done
 

@@ -6,17 +6,17 @@ source "$(dirname "$0")/lib.sh"
 bold "3. Invoice v2: only the changed values need review"
 id=$(upload invoice "$INVOICE" "Smoke: carry-over")
 require_extracted "$id" "v1"
+codes=""
 for v in $(curl -s "$API/documents/$id" | jq -r '.values[].id'); do
-  curl -s -o /dev/null -H 'Content-Type: application/json' -d '{"action":"approve"}' "$API/values/$v/review"
+  codes+="$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"action":"approve"}' "$API/values/$v/review") "
 done
-info "v1: $(curl -s "$API/documents/$id/progress" | jq -c '{approved, pending}')"
+check "$codes" "201 201 201 201 201 " "approved all five v1 values"
 
 start=$(now)
 check "$(new_version "$id" "$INVOICE_V2")" 201 "v2 uploaded"
-wait_for "$id" "extracted|failed" 120 >/dev/null
-info "v2 extracted at t+$(since "$start")"
+check "$(wait_for "$id" "extracted|failed" 120)" extracted "v2 extracted at t+$(since "$start")"
 curl -s "$API/documents/$id" | jq -r '.values[] | "   \(.field)\t\(.reviewState)\t\(.sourceText // "gap")\(if .previous and .previous.value != .value then "\twas \(.previous.sourceText) in v\(.previous.versionNo)" else "" end)"' |
-  column -t -s $'\t'
+  table
 
 pending=$(curl -s "$API/documents/$id" | jq -r '[.values[] | select(.reviewState=="pending") | .field] | sort | join(",")')
 check "$pending" "due_date,total_amount" "pending fields"
