@@ -1,6 +1,27 @@
 import type { PreviousValueDto } from "@lomi/contracts";
 import { describe, expect, it } from "vitest";
-import { hasChanged } from "../src/lib/labels";
+import { asSentence, hasChanged } from "../src/lib/labels";
+
+// Failure reasons are shown inside a sentence in the banner; one full stop, never two.
+describe("asSentence", () => {
+  it("keeps a reason that already ends a sentence as it is", () => {
+    expect(asSentence("OCR isn't supported.")).toBe("OCR isn't supported.");
+    expect(asSentence("Server has closed the connection.")).toBe(
+      "Server has closed the connection.",
+    );
+  });
+
+  it("adds a full stop when the reason has none", () => {
+    expect(asSentence("unknown error")).toBe("unknown error.");
+    expect(asSentence("Check ANTHROPIC_API_KEY. (request req_123)")).toBe(
+      "Check ANTHROPIC_API_KEY. (request req_123).",
+    );
+  });
+
+  it("ignores trailing whitespace", () => {
+    expect(asSentence("worker_crashed_repeatedly \n")).toBe("worker_crashed_repeatedly.");
+  });
+});
 
 function previous(value: string | null, currency: string | null = null): PreviousValueDto {
   return {

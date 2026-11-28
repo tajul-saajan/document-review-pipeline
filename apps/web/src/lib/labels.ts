@@ -40,6 +40,13 @@ export const GAP_LABELS: Record<GapReasonT, string> = {
   [GapReason.CurrencyNotInEvidence]: "Currency not shown in the quote",
 };
 
+// Failure reasons come from several places (the API, Prisma, our own messages); most already end
+// in a full stop. Adds one only when it's missing, so a banner never reads "supported..".
+export function asSentence(text: string): string {
+  const trimmed = text.trim();
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
 // The work is still running, so the page should keep refreshing.
 export function isInFlight(status: VersionStatusT): boolean {
   return status === VersionStatus.Queued || status === VersionStatus.Extracting;

@@ -8,7 +8,7 @@ import { Progress } from "../components/Progress";
 import { StatusBadge } from "../components/StatusBadge";
 import { UploadForm } from "../components/UploadForm";
 import { ValueCard } from "../components/ValueCard";
-import { DOCUMENT_TYPE_LABELS, isInFlight, STATUS_LABELS } from "../lib/labels";
+import { asSentence, DOCUMENT_TYPE_LABELS, isInFlight, STATUS_LABELS } from "../lib/labels";
 import { POLL_MS } from "../query";
 import { documentPath, Link, navigate } from "../router";
 
@@ -192,7 +192,7 @@ function VersionBanner({ data, retry }: { data: DocumentDetailDto; retry: ReactN
       shown.status === VersionStatus.Superseded
         ? " It was superseded by a newer version before it was extracted."
         : shown.status === VersionStatus.Failed
-          ? ` Its extraction failed: ${shown.lastError ?? "unknown error"}.`
+          ? ` Its extraction failed: ${asSentence(shown.lastError ?? "unknown error")}`
           : "";
     return (
       <div className="banner info">
@@ -215,7 +215,8 @@ function VersionBanner({ data, retry }: { data: DocumentDetailDto; retry: ReactN
     case VersionStatus.Failed:
       return (
         <div className="banner failed">
-          Extraction of v{shown.versionNo} failed: {shown.lastError ?? "unknown error"}.{retry}
+          Extraction of v{shown.versionNo} failed: {asSentence(shown.lastError ?? "unknown error")}
+          {retry}
           {fallback}
         </div>
       );
