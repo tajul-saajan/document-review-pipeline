@@ -226,8 +226,9 @@ tested helpers; behaviour is covered by API integration tests), hardened contain
 Next: CI running the turbo pipeline plus a compose smoke test of the invoice v2 flow; reviewer
 identity and a conflict check on concurrent reviews; a defence against wrong-field attribution
 (below); treating a dropped database connection mid-extraction as transient (let the lease reclaim
-it instead of marking the version `failed`, so a whole-stack restart recovers on its own); structured
-logs and extraction metrics.
+it instead of marking the version `failed`, so a whole-stack restart recovers on its own); allowing
+review of the latest extracted version when every newer one failed; structured logs and extraction
+metrics.
 
 ## At 10,000 documents
 
@@ -251,3 +252,6 @@ logs and extraction metrics.
   them.
 - **Strict number and date reading**: `1,200` and `1.200` both read as 1200; Indian grouping and
   numeric dates like `03/01/2025` (day/month ambiguous) become gaps for the reviewer.
+- **Only the newest version is reviewable**, once it's extracted. If it fails (e.g. a corrupt
+  upload), older versions stay read-only until a retry succeeds or a new version is uploaded.
+  Nothing is lost, but review waits.
